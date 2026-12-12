@@ -190,6 +190,7 @@
                 android:textSize="14sp"
                 android:lineSpacingExtra="4dp"
                 android:textColor="#212121" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_save_salary_history"
                 android:layout_width="match_parent"
@@ -201,7 +202,38 @@
                 android:textStyle="bold"
                 android:text="✓ Сохранить расчёт в историю" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_share_salary"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="8dp"
+                app:cornerRadius="10dp"
+                app:strokeColor="#1565C0"
+                android:textColor="#1565C0"
+                android:textStyle="bold"
+                android:text="📤 Отправить ведомость" />
+
+
         </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_backup_export"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="20dp"
+            app:cornerRadius="12dp"
+            android:text="💾 Сохранить резервную копию (JSON)" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_backup_import"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="6dp"
+            app:cornerRadius="12dp"
+            android:text="📂 Восстановить данные из копии" />
 
     </LinearLayout>
 </ScrollView>

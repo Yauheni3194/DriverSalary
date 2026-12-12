@@ -25,6 +25,7 @@ import java.util.Locale;
 import by.kovalevskiy.driversalary.R;
 import by.kovalevskiy.driversalary.data.db.AppDatabase;
 import by.kovalevskiy.driversalary.databinding.FragmentSalaryBinding;
+import by.kovalevskiy.driversalary.service.BackupService;
 import by.kovalevskiy.driversalary.service.SalaryService;
 
 public class SalaryFragment extends Fragment {
@@ -36,13 +37,49 @@ public class SalaryFragment extends Fragment {
 
     private static final String PREFS_NAME = "driver_salary_rates";
 
+    private AppDatabase db;
+    private BackupService backupService;
+
+    private final androidx.activity.result.ActivityResultLauncher<String> exportBackupLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"), uri -> {
+                if (uri == null) return;
+                try (java.io.OutputStream os = requireContext().getContentResolver().openOutputStream(uri)) {
+                    String json = backupService.exportToJson();
+                    os.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    Toast.makeText(requireContext(), "Резервная копия сохранена!", Toast.LENGTH_LONG).show();
+                } catch (Exception e) {
+                    Toast.makeText(requireContext(), "Ошибка сохранения: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+
+    private final androidx.activity.result.ActivityResultLauncher<String[]> importBackupLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null) return;
+                try (java.io.InputStream is = requireContext().getContentResolver().openInputStream(uri);
+                     java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(is, java.nio.charset.StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) sb.append(line).append("\n");
+                    String stats = backupService.importFromJson(sb.toString());
+                    hideResultCard();
+                    new AlertDialog.Builder(requireContext()).setTitle("Данные восстановлены").setMessage(stats).setPositiveButton("Отлично", null).show();
+                } catch (Exception e) {
+                    Toast.makeText(requireContext(), "Ошибка чтения файла копии", Toast.LENGTH_LONG).show();
+                }
+            });
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        // 1. Сначала создаём binding (обязательно первой строкой!)
         binding = FragmentSalaryBinding.inflate(inflater, container, false);
-        AppDatabase db = AppDatabase.getInstance(requireContext());
-        salaryService = new SalaryService(db.appDao());
 
+        // 2. Инициализируем базу данных и сервисы
+        db = AppDatabase.getInstance(requireContext());
+        salaryService = new SalaryService(db.appDao());
+        backupService = new BackupService(db.appDao());
+
+        // 3. Оформляем карточку результата
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setCornerRadius(16f);
         cardBg.setColor(Color.parseColor("#E3F2FD"));
@@ -52,6 +89,7 @@ public class SalaryFragment extends Fragment {
         restoreSavedRates();
         updateMonthTitle();
 
+        // 4. Привязываем все кнопки (теперь binding уже существует)
         binding.btnSalaryPrevMonth.setOnClickListener(v -> {
             selectedMonth = selectedMonth.minusMonths(1);
             updateMonthTitle();
@@ -77,6 +115,17 @@ public class SalaryFragment extends Fragment {
             }
         });
 
+        binding.btnShareSalary.setOnClickListener(v -> {
+            if (lastCalculatedBreakdown == null) return;
+            String report = "Ведомость за " + binding.btnSalaryFilterMonth.getText().toString().replace(" ▼", "") + "\n\n" +
+                    binding.tvSalaryDetails.getText().toString() + "\n\n" +
+                    binding.tvSalaryTotal.getText().toString();
+            android.content.Intent sendIntent = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            sendIntent.setType("text/plain");
+            sendIntent.putExtra(android.content.Intent.EXTRA_TEXT, report);
+            startActivity(android.content.Intent.createChooser(sendIntent, "Отправить ведомость через"));
+        });
+
         binding.btnSalaryRules.setOnClickListener(v -> showSalaryRulesDialog());
 
         binding.btnSalaryHistory.setOnClickListener(v ->
@@ -85,6 +134,19 @@ public class SalaryFragment extends Fragment {
                         .replace(R.id.fragment_container, new SalaryHistoryFragment())
                         .addToBackStack(null)
                         .commit()
+        );
+
+        binding.btnBackupExport.setOnClickListener(v ->
+                exportBackupLauncher.launch("DriverSalary_Backup_" + java.time.LocalDate.now() + ".json")
+        );
+
+        binding.btnBackupImport.setOnClickListener(v ->
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("Восстановление из копии")
+                        .setMessage("Текущие данные на телефоне будут заменены данными из выбранного файла. Продолжить?")
+                        .setPositiveButton("Выбрать файл", (d, w) -> importBackupLauncher.launch(new String[]{"application/json", "*/*"}))
+                        .setNegativeButton("Отмена", null)
+                        .show()
         );
 
         return binding.getRoot();

@@ -219,6 +219,13 @@ public class SalaryHistoryFragment extends Fragment {
                 .setTitle("Ведомость: " + title)
                 .setMessage(message)
                 .setPositiveButton("Закрыть", null)
+                .setNegativeButton("Отправить", (d, w) -> {
+                    String report = "Ведомость: " + title + "\n\n" + message;
+                    android.content.Intent sendIntent = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    sendIntent.setType("text/plain");
+                    sendIntent.putExtra(android.content.Intent.EXTRA_TEXT, report);
+                    startActivity(android.content.Intent.createChooser(sendIntent, "Отправить ведомость через"));
+                })
                 .setNeutralButton("Удалить из истории", (d, w) -> {
                     db.appDao().deleteSalary(s);
                     isFirstLoad = true;

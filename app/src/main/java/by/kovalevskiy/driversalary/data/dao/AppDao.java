@@ -43,6 +43,13 @@ public interface AppDao {
     @Query("SELECT * FROM trips WHERE id = :tripId LIMIT 1")
     Trip getTripById(long tripId);
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    void insertTripWithId(Trip trip);
+
+    @Query("DELETE FROM trips")
+    void deleteAllTrips();
+
+
     // --- Чеки ---
     @Insert
     void insertReceipt(Receipt receipt);
@@ -65,6 +72,13 @@ public interface AppDao {
     @Query("DELETE FROM receipts WHERE tripId = :tripId")
     void deleteReceiptsByTripId(long tripId);
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    void insertReceiptWithId(Receipt receipt);
+
+    @Query("DELETE FROM receipts")
+    void deleteAllReceipts();
+
+
 
     // --- Зарплата ---
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -78,4 +92,8 @@ public interface AppDao {
 
     @Query("SELECT * FROM salaries ORDER BY month DESC")
     List<Salary> getAllSalaries();
+
+    @Query("DELETE FROM salaries")
+    void deleteAllSalaries();
+
 }
