@@ -1,0 +1,13 @@
+<resources xmlns:tools="http://android.com">
+    <style name="Base.Theme.DriverSalary" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#90CAF9</item>
+        <item name="colorOnPrimary">#0D47A1</item>
+        <item name="colorPrimaryContainer">#1565C0</item>
+        <item name="colorOnPrimaryContainer">#E3F2FD</item>
+
+        <item name="colorSecondary">#90CAF9</item>
+        <item name="colorOnSecondary">#0D47A1</item>
+        <item name="colorSecondaryContainer">#1565C0</item>
+        <item name="colorOnSecondaryContainer">#E3F2FD</item>
+    </style>
+</resources>

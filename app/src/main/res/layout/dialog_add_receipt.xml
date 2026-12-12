@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp"
+    xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <EditText
+        android:id="@+id/et_item_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Товар или услуга (напр. Топливо)" />
+
+    <EditText
+        android:id="@+id/et_receipt_date"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Дата чека (нажмите для выбора)"
+        android:focusable="false"
+        android:layout_marginTop="8dp" />
+
+    <EditText
+        android:id="@+id/et_receipt_amount"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Сумма по чеку (в рублях)"
+        android:inputType="numberDecimal"
+        android:layout_marginTop="8dp" />
+    <TextView
+        android:id="@+id/tv_receipt_trip_info"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Привязка: без привязки к рейсу"
+        android:textSize="14sp"
+        android:textStyle="italic"
+        android:layout_marginTop="12dp" />
+
+</LinearLayout>

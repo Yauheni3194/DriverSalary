@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_trips"
+        android:icon="@drawable/ic_nav_trips"
+        android:title="Рейсы" />
+    <item
+        android:id="@+id/nav_receipts"
+        android:icon="@drawable/ic_nav_receipts"
+        android:title="Чеки" />
+    <item
+        android:id="@+id/nav_salary"
+        android:icon="@drawable/ic_nav_salary"
+        android:title="Зарплата" />
+</menu>

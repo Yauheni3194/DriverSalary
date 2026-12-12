@@ -1,0 +1,18 @@
+<resources xmlns:tools="http://android.com">
+    <style name="Base.Theme.DriverSalary" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1565C0</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#E3F2FD</item>
+        <item name="colorOnPrimaryContainer">#0D47A1</item>
+
+        <item name="colorSecondary">#1565C0</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#BBDEFB</item>
+        <item name="colorOnSecondaryContainer">#0D47A1</item>
+    </style>
+
+    <style name="Theme.DriverSalary" parent="Base.Theme.DriverSalary" />
+    <style name="App.Custom.Indicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">#E3F2FD</item>
+    </style>
+</resources>

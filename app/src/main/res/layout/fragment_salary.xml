@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://android.com"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FAFAFA">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Расчёт зарплаты"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:textColor="#212121"
+            android:layout_marginBottom="10dp"/>
+
+        <!-- Выбор расчётного месяца -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="#E3F2FD"
+            android:padding="4dp"
+            android:layout_marginBottom="12dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_salary_prev_month"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="48dp"
+                android:layout_height="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                app:cornerRadius="10dp"
+                app:backgroundTint="#FFFFFF"
+                app:strokeColor="#90CAF9"
+                app:strokeWidth="1dp"
+                android:textColor="#1565C0"
+                android:textStyle="bold"
+                android:text="&lt;" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_salary_filter_month"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:textColor="#0D47A1"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:text="Декабрь 2026 ▼" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_salary_next_month"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="48dp"
+                android:layout_height="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:padding="0dp"
+                app:cornerRadius="10dp"
+                app:backgroundTint="#FFFFFF"
+                app:strokeColor="#90CAF9"
+                app:strokeWidth="1dp"
+                android:textColor="#1565C0"
+                android:textStyle="bold"
+                android:text="&gt;" />
+        </LinearLayout>
+
+        <!-- Поля ввода ставок -->
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Тариф за 1 км (руб.)">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/et_tariff_km"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="numberDecimal" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Суточные: Беларусь (руб. / день)">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/et_daily_rb"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="numberDecimal" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Суточные: Россия (руб. / день)">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/et_daily_rf"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="numberDecimal" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Ставка за день простоя (с 3-го дня, руб.)">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/et_idle_rate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="numberDecimal" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_calculate_salary"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            app:cornerRadius="12dp"
+            android:text="Рассчитать зарплату"
+            android:textStyle="bold"
+            android:layout_marginTop="14dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_salary_rules"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="ℹ Как рассчитывается зарплата? (формула и правила)"
+            android:textColor="#1565C0"
+            android:textSize="14sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_salary_history"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="4dp"
+            app:cornerRadius="12dp"
+            app:strokeColor="#90CAF9"
+            app:strokeWidth="1dp"
+            android:text="📋 История сохранённых зарплат"
+            android:textColor="#1565C0"
+            android:textSize="14sp" />
+
+        <!-- Карточка подробного результата -->
+        <LinearLayout
+            android:id="@+id/card_salary_result"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="#E3F2FD"
+            android:padding="16dp"
+            android:layout_marginTop="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_salary_total"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Итого: 0.00 руб."
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:textColor="#0D47A1" />
+
+            <TextView
+                android:id="@+id/tv_salary_details"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Детализация"
+                android:textSize="14sp"
+                android:lineSpacingExtra="4dp"
+                android:textColor="#212121" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_save_salary_history"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="12dp"
+                app:cornerRadius="10dp"
+                app:backgroundTint="#2E7D32"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:text="✓ Сохранить расчёт в историю" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>
