@@ -319,29 +319,6 @@ public class ReceiptsFragment extends Fragment {
                 etDate.setError("Выберите дату чека");
                 return;
             }
-            long linkedTripId = targetTripIdHolder[0];
-            if (linkedTripId > 0) {
-                Trip targetTrip = db.appDao().getTripById(linkedTripId);
-                if (targetTrip != null) {
-                    LocalDate receiptDate = LocalDate.parse(dateStr);
-                    LocalDate tripStart = LocalDate.parse(targetTrip.startDate);
-                    if (receiptDate.isBefore(tripStart)) {
-                        String msg = "Дата чека раньше начала рейса (" + targetTrip.startDate + ")";
-                        etDate.setError(msg);
-                        Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (targetTrip.isCompleted && targetTrip.endDate != null && !targetTrip.endDate.isEmpty()) {
-                        LocalDate tripEnd = LocalDate.parse(targetTrip.endDate);
-                        if (receiptDate.isAfter(tripEnd)) {
-                            String msg = "Дата чека должна быть в рамках рейса (" + targetTrip.startDate + " — " + targetTrip.endDate + ")";
-                            etDate.setError(msg);
-                            Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                    }
-                }
-            }
             long amountKopecks;
             try {
                 double amountVal = Double.parseDouble(etAmount.getText().toString().trim().replace(",", "."));
@@ -354,21 +331,56 @@ public class ReceiptsFragment extends Fragment {
                 etAmount.setError("Введите корректную сумму");
                 return;
             }
-            Receipt receipt = isEdit ? existingReceipt : new Receipt();
-            receipt.tripId = linkedTripId;
-            receipt.itemName = name;
-            receipt.date = dateStr;
-            receipt.amount = amountKopecks;
-            receipt.currency = CURRENCIES.get(spinnerCurrency.getSelectedItemPosition());
-            if (isEdit) {
-                db.appDao().updateReceipt(receipt);
-                Toast.makeText(requireContext(), "Чек обновлён!", Toast.LENGTH_SHORT).show();
-            } else {
-                db.appDao().insertReceipt(receipt);
-                Toast.makeText(requireContext(), "Чек добавлен!", Toast.LENGTH_SHORT).show();
+
+            long linkedTripId = targetTripIdHolder[0];
+            String selectedCur = CURRENCIES.get(spinnerCurrency.getSelectedItemPosition());
+
+            Runnable performSave = () -> {
+                Receipt receipt = isEdit ? existingReceipt : new Receipt();
+                receipt.tripId = linkedTripId;
+                receipt.itemName = name;
+                receipt.date = dateStr;
+                receipt.amount = amountKopecks;
+                receipt.currency = selectedCur;
+                if (isEdit) {
+                    db.appDao().updateReceipt(receipt);
+                    Toast.makeText(requireContext(), "Чек обновлён!", Toast.LENGTH_SHORT).show();
+                } else {
+                    db.appDao().insertReceipt(receipt);
+                    Toast.makeText(requireContext(), "Чек добавлен!", Toast.LENGTH_SHORT).show();
+                }
+                loadReceipts();
+                dialog.dismiss();
+            };
+
+            if (linkedTripId > 0) {
+                Trip targetTrip = db.appDao().getTripById(linkedTripId);
+                if (targetTrip != null && targetTrip.startDate != null && !targetTrip.startDate.isEmpty()) {
+                    LocalDate receiptDate = LocalDate.parse(dateStr);
+                    LocalDate tripStart = LocalDate.parse(targetTrip.startDate);
+                    boolean outOfRange = receiptDate.isBefore(tripStart);
+                    if (!outOfRange && targetTrip.isCompleted && targetTrip.endDate != null && !targetTrip.endDate.isEmpty()) {
+                        LocalDate tripEnd = LocalDate.parse(targetTrip.endDate);
+                        outOfRange = receiptDate.isAfter(tripEnd);
+                    }
+
+                    if (outOfRange) {
+                        String rangeText = targetTrip.isCompleted
+                                ? (targetTrip.startDate + " — " + targetTrip.endDate)
+                                : ("с " + targetTrip.startDate);
+                        new AlertDialog.Builder(requireContext())
+                                .setTitle("Дата чека вне дат рейса")
+                                .setMessage("Дата чека (" + dateStr + ") не входит в период рейса №" +
+                                        targetTrip.getDisplayNumber() + " (" + rangeText + ").\n\nВсё равно сохранить чек?")
+                                .setPositiveButton("Сохранить всё равно", (d, w) -> performSave.run())
+                                .setNegativeButton("Исправить дату", null)
+                                .show();
+                        return;
+                    }
+                }
             }
-            loadReceipts();
-            dialog.dismiss();
+
+            performSave.run();
         });
     }
 
