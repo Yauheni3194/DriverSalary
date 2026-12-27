@@ -1,5 +1,6 @@
 package by.kovalevskiy.driversalary.ui;
 
+import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -11,10 +12,13 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -37,13 +41,13 @@ import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
 
+import by.kovalevskiy.driversalary.R;
 import by.kovalevskiy.driversalary.data.dao.AppDao;
 import by.kovalevskiy.driversalary.data.db.AppDatabase;
 import by.kovalevskiy.driversalary.data.entity.Salary;
 import by.kovalevskiy.driversalary.databinding.FragmentSalaryHistoryBinding;
 import by.kovalevskiy.driversalary.service.SalaryService;
 import by.kovalevskiy.driversalary.service.SettingsManager;
-import by.kovalevskiy.driversalary.R;
 
 public class SalaryHistoryFragment extends DialogFragment {
 
@@ -66,8 +70,10 @@ public class SalaryHistoryFragment extends DialogFragment {
     private SettingsManager settingsManager;
     private SalaryService salaryService;
 
-    private List<Salary> filteredSalaries = new ArrayList<>();
-    private String selectedYearFilter = String.valueOf(YearMonth.now().getYear()); // "ALL" или "2026"
+    private String selectedYearFilter = String.valueOf(YearMonth.now().getYear());
+    // "ALL" = все, "OPEN" = только открытые, "CLOSED" = только закрытые
+    private String selectedStatusFilter = "ALL";
+    private List<Salary> filteredSalaries = new ArrayList<Salary>();
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -87,104 +93,171 @@ public class SalaryHistoryFragment extends DialogFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        dao = AppDatabase.getInstance(requireContext()).appDao();
+        AppDatabase db = AppDatabase.getInstance(requireContext());
+        dao = db.appDao();
         settingsManager = new SettingsManager(requireContext());
         salaryService = new SalaryService(dao, settingsManager);
 
+        binding.btnHistoryBack.setOnClickListener(v -> dismiss());
+
         GradientDrawable summaryBg = new GradientDrawable();
-        summaryBg.setCornerRadius(12 * getResources().getDisplayMetrics().density);
         summaryBg.setColor(Color.parseColor("#E3F2FD"));
+        summaryBg.setCornerRadius(14 * getResources().getDisplayMetrics().density);
         summaryBg.setStroke((int) getResources().getDisplayMetrics().density, Color.parseColor("#90CAF9"));
         binding.cardYearlySummary.setBackground(summaryBg);
 
-        binding.btnHistoryBack.setOnClickListener(v -> dismiss());
-        binding.btnHistoryYearFilter.setOnClickListener(v -> showYearFilterDialog());
+        updateYearFilterButtonText();
+        updateStatusFilterButtonText();
 
-        reloadList();
+        binding.btnHistoryYearFilter.setOnClickListener(v -> showYearFilterDialog());
+        binding.btnHistoryStatusFilter.setOnClickListener(v -> showStatusFilterDialog());
+
+        loadHistory();
+    }
+
+    private void updateYearFilterButtonText() {
+        if ("ALL".equals(selectedYearFilter)) {
+            binding.btnHistoryYearFilter.setText("За всё время ▼");
+        } else {
+            binding.btnHistoryYearFilter.setText(selectedYearFilter + " год ▼");
+        }
+    }
+
+    private void updateStatusFilterButtonText() {
+        if ("OPEN".equals(selectedStatusFilter)) {
+            binding.btnHistoryStatusFilter.setText("Открытые ▼");
+        } else if ("CLOSED".equals(selectedStatusFilter)) {
+            binding.btnHistoryStatusFilter.setText("Закрытые ▼");
+        } else {
+            binding.btnHistoryStatusFilter.setText("Статус: Все ▼");
+        }
     }
 
     private void showYearFilterDialog() {
-        int startYear = 2026;
-        int endYear = Math.max(YearMonth.now().getYear(), startYear) + 1;
+        List<String> labels = new ArrayList<String>();
+        final List<String> codes = new ArrayList<String>();
 
-        List<String> options = new ArrayList<>();
-        options.add("За всё время");
-        for (int y = startYear; y <= endYear; y++) {
-            options.add(y + " год");
+        labels.add("За всё время");
+        codes.add("ALL");
+
+        int curYear = YearMonth.now().getYear();
+        for (int y = curYear + 1; y >= 2026; y--) {
+            labels.add(y + " год");
+            codes.add(String.valueOf(y));
         }
-
-        String[] items = options.toArray(new String[0]);
 
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Выберите период")
-                .setItems(items, (d, which) -> {
-                    if (which == 0) {
-                        selectedYearFilter = "ALL";
-                    } else {
-                        selectedYearFilter = String.valueOf(startYear + which - 1);
-                    }
-                    reloadList();
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    selectedYearFilter = codes.get(which);
+                    updateYearFilterButtonText();
+                    loadHistory();
                 })
-                .setNegativeButton("Отмена", null)
                 .show();
     }
 
-    private void reloadList() {
-        List<Salary> all = dao.getAllSalaries();
-        filteredSalaries = new ArrayList<>();
+    private void showStatusFilterDialog() {
+        String[] labels = {"Все месяцы", "Только открытые", "Только закрытые"};
+        String[] codes = {"ALL", "OPEN", "CLOSED"};
 
-        if ("ALL".equals(selectedYearFilter)) {
-            binding.btnHistoryYearFilter.setText("Период: За всё время ▼");
-            filteredSalaries.addAll(all);
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Фильтр по статусу")
+                .setItems(labels, (dialog, which) -> {
+                    selectedStatusFilter = codes[which];
+                    updateStatusFilterButtonText();
+                    loadHistory();
+                })
+                .show();
+    }
+
+    private void loadHistory() {
+        List<Salary> all = dao.getAllSalaries();
+        List<Salary> yearMatched = new ArrayList<Salary>();
+        filteredSalaries.clear();
+
+        for (Salary s : all) {
+            boolean matchesYear = "ALL".equals(selectedYearFilter)
+                    || (s.month != null && s.month.startsWith(selectedYearFilter));
+            if (!matchesYear) continue;
+
+            yearMatched.add(s);
+
+            if ("OPEN".equals(selectedStatusFilter) && s.isClosed) continue;
+            if ("CLOSED".equals(selectedStatusFilter) && !s.isClosed) continue;
+            filteredSalaries.add(s);
+        }
+
+        if (yearMatched.isEmpty()) {
+            binding.cardYearlySummary.setVisibility(View.GONE);
         } else {
-            binding.btnHistoryYearFilter.setText("Период: " + selectedYearFilter + " год ▼");
-            for (Salary s : all) {
-                if (s.month != null && s.month.startsWith(selectedYearFilter)) {
-                    filteredSalaries.add(s);
+            binding.cardYearlySummary.setVisibility(View.VISIBLE);
+            String baseCur = settingsManager.getSelectedSalaryCurrency();
+
+            long closedPaid = 0L;
+            int closedTrips = 0;
+            long closedDays = 0L;
+            int closedDist = 0;
+
+            long openAccrued = 0L;
+            long openPaid = 0L;
+            int openTrips = 0;
+            long openDays = 0L;
+            int openDist = 0;
+            List<String> openMonthNames = new ArrayList<String>();
+
+            for (Salary s : yearMatched) {
+                String sCur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
+                long paidNative = getTotalPaidKopecks(s);
+                long paidBase = settingsManager.convertKopecks(paidNative, sCur, baseCur);
+
+                if (s.isClosed) {
+                    closedPaid += paidBase;
+                    closedTrips += s.tripsCount;
+                    closedDays += s.totalBelarusDays;
+                    closedDist += s.totalDistance;
+                } else {
+                    openAccrued += settingsManager.convertKopecks(s.totalAmount, sCur, baseCur);
+                    openPaid += paidBase;
+                    openTrips += s.tripsCount;
+                    openDays += s.totalBelarusDays;
+                    openDist += s.totalDistance;
+                    openMonthNames.add(formatMonthTitle(s.month));
                 }
+            }
+
+            String periodTitle = "ALL".equals(selectedYearFilter) ? "за всё время" : ("за " + selectedYearFilter + " год");
+            binding.tvYearlyTotal.setText(String.format(Locale.US,
+                    "Закрытые месяцы (%s): %.2f %s", periodTitle, closedPaid / 100.0, baseCur));
+            binding.tvYearlyStats.setText(String.format(Locale.US,
+                    "Выплачено: %.2f %s | Рейсов: %d | Дней: %d | Пробег: %d км",
+                    closedPaid / 100.0, baseCur, closedTrips, closedDays, closedDist));
+
+            if (openMonthNames.isEmpty()) {
+                binding.layoutOpenMonthsSummary.setVisibility(View.GONE);
+            } else {
+                binding.layoutOpenMonthsSummary.setVisibility(View.VISIBLE);
+                String joinedOpen = String.join(", ", openMonthNames);
+                binding.tvOpenMonthsTitle.setText("Открытые месяцы (" + joinedOpen + "):");
+                long openRemaining = openAccrued - openPaid;
+                binding.tvOpenMonthsStats.setText(String.format(Locale.US,
+                        "Начислено: %.2f %s | Выплачено: %.2f %s | Остаток: %.2f %s\nРейсов: %d | Дней: %d | Пробег: %d км",
+                        openAccrued / 100.0, baseCur,
+                        openPaid / 100.0, baseCur,
+                        openRemaining / 100.0, baseCur,
+                        openTrips, openDays, openDist));
             }
         }
 
         if (filteredSalaries.isEmpty()) {
             binding.tvHistoryEmpty.setVisibility(View.VISIBLE);
             binding.listSalaryHistory.setVisibility(View.GONE);
-            binding.cardYearlySummary.setVisibility(View.GONE);
-            return;
+        } else {
+            binding.tvHistoryEmpty.setVisibility(View.GONE);
+            binding.listSalaryHistory.setVisibility(View.VISIBLE);
+            binding.listSalaryHistory.setAdapter(new HistoryAdapter());
         }
-
-        binding.tvHistoryEmpty.setVisibility(View.GONE);
-        binding.listSalaryHistory.setVisibility(View.VISIBLE);
-        binding.cardYearlySummary.setVisibility(View.VISIBLE);
-
-        // Сводка в выбранной валюте ведомости
-        String displayCur = settingsManager.getSelectedSalaryCurrency();
-        long sumAccrued = 0L;
-        long sumPaid = 0L;
-        int sumTrips = 0;
-        int sumDistance = 0;
-
-        for (Salary s : filteredSalaries) {
-            String sCur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
-            sumAccrued += settingsManager.convertKopecks(s.totalAmount, sCur, displayCur);
-            long paidInSCur = calculateTotalPaidInTargetCurrency(s);
-            sumPaid += settingsManager.convertKopecks(paidInSCur, sCur, displayCur);
-            sumTrips += s.tripsCount;
-            sumDistance += s.totalDistance;
-        }
-
-        long sumRemaining = sumAccrued - sumPaid;
-        String periodTitle = "ALL".equals(selectedYearFilter) ? "за всё время" : ("за " + selectedYearFilter + " год");
-
-        binding.tvYearlyTotal.setText(String.format(Locale.US,
-                "Начислено %s: %.2f %s", periodTitle, sumAccrued / 100.0, displayCur));
-        binding.tvYearlyStats.setText(String.format(Locale.US,
-                "Выплачено: %.2f %s | Остаток: %.2f %s\nРейсов: %d | Пробег: %d км",
-                sumPaid / 100.0, displayCur, sumRemaining / 100.0, displayCur, sumTrips, sumDistance));
-
-        binding.listSalaryHistory.setAdapter(new SalaryCardsAdapter());
     }
-
-    private class SalaryCardsAdapter extends BaseAdapter {
+    private class HistoryAdapter extends BaseAdapter {
         @Override
         public int getCount() {
             return filteredSalaries.size();
@@ -202,6 +275,8 @@ public class SalaryHistoryFragment extends DialogFragment {
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
+            Salary s = getItem(position);
+            String cur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
             float density = getResources().getDisplayMetrics().density;
             int pad = (int) (14 * density);
 
@@ -210,237 +285,166 @@ public class SalaryHistoryFragment extends DialogFragment {
             card.setPadding(pad, pad, pad, pad);
 
             GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(12 * density);
-            bg.setColor(Color.WHITE);
-            bg.setStroke((int) density, Color.parseColor("#E0E0E0"));
+            bg.setCornerRadius(14 * density);
+            if (s.isClosed) {
+                bg.setColor(Color.parseColor("#F1F8E9"));
+                bg.setStroke((int) density, Color.parseColor("#A5D6A7"));
+            } else {
+                bg.setColor(Color.WHITE);
+                bg.setStroke((int) density, Color.parseColor("#E0E0E0"));
+            }
             card.setBackground(bg);
 
-            Salary s = getItem(position);
-            String cur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
-            long paidInSalaryCur = calculateTotalPaidInTargetCurrency(s);
-            long remaining = s.totalAmount - paidInSalaryCur;
-
-            LinearLayout headerRow = new LinearLayout(requireContext());
-            headerRow.setOrientation(LinearLayout.HORIZONTAL);
-            headerRow.setGravity(Gravity.CENTER_VERTICAL);
+            // Шапка карточки: название месяца + цветной бейдж статуса (без крестика)
+            LinearLayout topRow = new LinearLayout(requireContext());
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
 
             TextView tvMonth = new TextView(requireContext());
+            tvMonth.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tvMonth.setText(formatMonthTitle(s.month));
             tvMonth.setTextSize(17f);
             tvMonth.setTypeface(null, Typeface.BOLD);
-            tvMonth.setTextColor(Color.parseColor("#1565C0"));
-            tvMonth.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tvMonth.setTextColor(Color.parseColor("#212121"));
 
             TextView tvStatus = new TextView(requireContext());
+            int badgePadH = (int) (8 * density);
+            int badgePadV = (int) (3 * density);
+            tvStatus.setPadding(badgePadH, badgePadV, badgePadH, badgePadV);
+            tvStatus.setTextSize(11.5f);
+            tvStatus.setTypeface(null, Typeface.BOLD);
+
+            GradientDrawable badgeBg = new GradientDrawable();
+            badgeBg.setCornerRadius(8 * density);
             if (s.isClosed) {
                 tvStatus.setText("ЗАКРЫТ ✓");
-                tvStatus.setTextColor(Color.parseColor("#2E7D32"));
-            } else if (remaining <= 0 && s.totalAmount > 0) {
-                tvStatus.setText("ВЫПЛАЧЕНО");
-                tvStatus.setTextColor(Color.parseColor("#2E7D32"));
+                tvStatus.setTextColor(Color.parseColor("#1B5E20"));
+                badgeBg.setColor(Color.parseColor("#C8E6C9"));
             } else {
                 tvStatus.setText("ОТКРЫТ");
-                tvStatus.setTextColor(Color.parseColor("#EF6C00"));
+                tvStatus.setTextColor(Color.parseColor("#E65100"));
+                badgeBg.setColor(Color.parseColor("#FFE0B2"));
             }
-            tvStatus.setTextSize(12f);
-            tvStatus.setTypeface(null, Typeface.BOLD);
-            tvStatus.setPadding(0, 0, (int) (8 * density), 0);
+            tvStatus.setBackground(badgeBg);
 
-            MaterialButton btnDel = new MaterialButton(requireContext(), null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            btnDel.setText("✕");
-            btnDel.setTextColor(Color.parseColor("#C62828"));
-            btnDel.setMinimumWidth(0);
-            btnDel.setMinWidth(0);
-            btnDel.setOnClickListener(v -> confirmDeleteSalary(s));
-            headerRow.addView(tvMonth);
-            headerRow.addView(tvStatus);
-            headerRow.addView(btnDel);
-            card.addView(headerRow);
-            TextView tvAmounts = new TextView(requireContext());
-            tvAmounts.setText(String.format(Locale.US,
-                    "Начислено: %.2f %s\nВыплачено бухгалтером: %.2f %s\nОстаток долга: %.2f %s",
-                    s.totalAmount / 100.0, cur,
-                    paidInSalaryCur / 100.0, cur,
-                    remaining / 100.0, cur));
-            tvAmounts.setTextSize(14f);
-            tvAmounts.setTextColor(Color.parseColor("#212121"));
-            tvAmounts.setPadding(0, (int) (6 * density), 0, (int) (10 * density));
-            card.addView(tvAmounts);
-            LinearLayout btnsRow = new LinearLayout(requireContext());
-            btnsRow.setOrientation(LinearLayout.HORIZONTAL);
-            MaterialButton btnAddPay = new MaterialButton(requireContext(), null,
-                    com.google.android.material.R.attr.materialButtonTonalStyle);
-            btnAddPay.setText("+ Выплата");
-            btnAddPay.setEnabled(!s.isClosed);
-            LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp1.rightMargin = (int) (6 * density);
-            btnAddPay.setLayoutParams(lp1);
-            btnAddPay.setOnClickListener(v -> showAddPaymentDialog(s));
-            MaterialButton btnDetails = new MaterialButton(requireContext(), null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            btnDetails.setText("Детали и отчёт");
-            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp2.leftMargin = (int) (6 * density);
-            btnDetails.setLayoutParams(lp2);
-            btnDetails.setOnClickListener(v -> showSalaryActionsDialog(s));
-            btnsRow.addView(btnAddPay);
-            btnsRow.addView(btnDetails);
-            card.addView(btnsRow);
-            card.setOnClickListener(v -> showSalaryActionsDialog(s));
+            topRow.addView(tvMonth);
+            topRow.addView(tvStatus);
+            card.addView(topRow);
+
+            long paid = getTotalPaidKopecks(s);
+
+            if (s.isClosed) {
+                TextView tvClosedPaid = new TextView(requireContext());
+                tvClosedPaid.setText(String.format(Locale.US,
+                        "Выплачено бухгалтером: %.2f %s", paid / 100.0, cur));
+                tvClosedPaid.setTextSize(15f);
+                tvClosedPaid.setTypeface(null, Typeface.BOLD);
+                tvClosedPaid.setTextColor(Color.parseColor("#2E7D32"));
+                tvClosedPaid.setPadding(0, (int) (8 * density), 0, (int) (8 * density));
+                card.addView(tvClosedPaid);
+
+                MaterialButton btnReopen = new MaterialButton(requireContext(), null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle);
+                btnReopen.setText("🔓 Открыть месяц");
+                btnReopen.setTextColor(Color.parseColor("#EF6C00"));
+                btnReopen.setOnClickListener(v -> {
+                    s.isClosed = false;
+                    dao.saveSalary(s);
+                    loadHistory();
+                    Toast.makeText(requireContext(), "Месяц снова открыт", Toast.LENGTH_SHORT).show();
+                });
+                card.addView(btnReopen);
+            } else {
+                long remaining = s.totalAmount - paid;
+
+                TextView tvSummary = new TextView(requireContext());
+                tvSummary.setText(String.format(Locale.US,
+                        "Начислено: %.2f %s\nВыплачено бухгалтером: %.2f %s\nОстаток долга: %.2f %s",
+                        s.totalAmount / 100.0, cur, paid / 100.0, cur, remaining / 100.0, cur));
+                tvSummary.setTextSize(14f);
+                tvSummary.setTextColor(Color.parseColor("#424242"));
+                tvSummary.setPadding(0, (int) (6 * density), 0, (int) (8 * density));
+                card.addView(tvSummary);
+
+                LinearLayout btnRow = new LinearLayout(requireContext());
+                btnRow.setOrientation(LinearLayout.HORIZONTAL);
+
+                MaterialButton btnPay = new MaterialButton(requireContext(), null,
+                        com.google.android.material.R.attr.materialButtonTonalStyle);
+                btnPay.setText("+ Выплата");
+                btnPay.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                btnPay.setOnClickListener(v -> showAddPaymentDialog(s));
+
+                View spacer = new View(requireContext());
+                spacer.setLayoutParams(new LinearLayout.LayoutParams((int) (8 * density), 1));
+
+                MaterialButton btnDetails = new MaterialButton(requireContext(), null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle);
+                btnDetails.setText("Детали и отчёт");
+                btnDetails.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                btnDetails.setOnClickListener(v -> showSalaryActionsDialog(s));
+
+                btnRow.addView(btnPay);
+                btnRow.addView(spacer);
+                btnRow.addView(btnDetails);
+                card.addView(btnRow);
+            }
+
             return card;
         }
     }
-    private String formatMonthTitle(String ymStr) {
-        try {
-            YearMonth ym = YearMonth.parse(ymStr);
-            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("LLLL yyyy", new Locale("ru"));
-            String raw = ym.format(fmt);
-            return raw.substring(0, 1).toUpperCase(Locale.getDefault()) + raw.substring(1);
-        } catch (Exception e) {
-            return ymStr;
-        }
-    }
-    private void showSalaryActionsDialog(Salary s) {
-        String cur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
-        List<PaymentRecord> payments = parsePayments(s.paymentsJson);
-        long paidInSalaryCur = calculateTotalPaidInTargetCurrency(s);
-        long remaining = s.totalAmount - paidInSalaryCur;
-
-        StringBuilder info = new StringBuilder();
-        info.append("Статус: ").append(s.isClosed ? "Закрыт (архив)" : "Открыт").append("\n");
-        info.append(String.format(Locale.US, "Начислено: %.2f %s\n", s.totalAmount / 100.0, cur));
-        info.append(String.format(Locale.US, "Выплачено: %.2f %s\n", paidInSalaryCur / 100.0, cur));
-        info.append(String.format(Locale.US, "Остаток долга: %.2f %s\n", remaining / 100.0, cur));
-
-        if (!payments.isEmpty()) {
-            info.append("\nИстория выплат от бухгалтера:\n");
-            for (PaymentRecord p : payments) {
-                info.append(String.format(Locale.US, "• %s: %.2f %s (%s)\n",
-                        p.date, p.amountKopecks / 100.0, p.currency, p.note));
-            }
-        }
-
-        if (s.detailsText != null && !s.detailsText.isEmpty()) {
-            info.append("\nДетализация расчёта:\n").append(s.detailsText);
-        }
-
-        String[] actions = s.isClosed
-                ? new String[]{
-                "📤 Отправить отчёт (Viber / Telegram)",
-                "Переоткрыть месяц",
-                "🗑 Удалить ведомость"
-        }
-                : new String[]{
-                "📤 Отправить отчёт (Viber / Telegram)",
-                "Внести выплату от бухгалтера",
-                "Удалить последнюю выплату",
-                "Закрыть месяц",
-                "🗑 Удалить ведомость"
-        };
-
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Ведомость: " + formatMonthTitle(s.month))
-                .setMessage(info.toString())
-                .setItems(actions, (d, which) -> {
-                    String chosen = actions[which];
-                    if (chosen.contains("Отправить отчёт")) {
-                        shareHistorySalaryReport(s, payments, paidInSalaryCur, remaining);
-                    } else if ("Переоткрыть месяц".equals(chosen)) {
-                        s.isClosed = false;
-                        dao.saveSalary(s);
-                        reloadList();
-                    } else if ("Внести выплату от бухгалтера".equals(chosen)) {
-                        showAddPaymentDialog(s);
-                    } else if ("Удалить последнюю выплату".equals(chosen)) {
-                        if (!payments.isEmpty()) {
-                            payments.remove(payments.size() - 1);
-                            s.paymentsJson = serializePayments(payments);
-                            dao.saveSalary(s);
-                            reloadList();
-                            Toast.makeText(requireContext(), "Последняя выплата удалена", Toast.LENGTH_SHORT).show();
-                        } else {
-                            Toast.makeText(requireContext(), "Выплат ещё не было", Toast.LENGTH_SHORT).show();
-                        }
-                    } else if ("Закрыть месяц".equals(chosen)) {
-                        s.isClosed = true;
-                        dao.saveSalary(s);
-                        reloadList();
-                        Toast.makeText(requireContext(), "Месяц закрыт", Toast.LENGTH_SHORT).show();
-                    } else if (chosen.contains("Удалить ведомость")) {
-                        confirmDeleteSalary(s);
-                    }
-                })
-                .setNegativeButton("Закрыть окно", null)
-                .show();
-    }
-
-    private void confirmDeleteSalary(Salary s) {
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Удаление ведомости")
-                .setMessage("Вы действительно хотите удалить ведомость за " + formatMonthTitle(s.month) + " из истории?")
-                .setPositiveButton("Да, удалить", (d, w) -> {
-                    dao.deleteSalary(s);
-                    reloadList();
-                    Toast.makeText(requireContext(), "Ведомость удалена", Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
-    }
-
-    private void shareHistorySalaryReport(Salary s, List<PaymentRecord> payments, long paidKopecks, long remainingKopecks) {
-        String cur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
-        String title = formatMonthTitle(s.month);
-
-        String reportText;
-        try {
-            SalaryService.SalaryBreakdown fresh = salaryService.calculateForMonth(s.month, cur);
-            reportText = SalaryService.buildShareableReportText(fresh, title);
-        } catch (Exception e) {
-            reportText = "📊 ОТЧЁТ ПО ЗАРПЛАТЕ: " + title + "\n" +
-                    (s.detailsText != null ? s.detailsText : "") + "\n" +
-                    String.format(Locale.US, "💰 ИТОГО: %.2f %s\n", s.totalAmount / 100.0, cur);
-        }
-
-        StringBuilder full = new StringBuilder(reportText);
-        full.append("\n--------------------------------\n");
-        full.append(String.format(Locale.US, "Выплачено бухгалтером: %.2f %s\n", paidKopecks / 100.0, cur));
-        full.append(String.format(Locale.US, "Остаток к выплате: %.2f %s\n", remainingKopecks / 100.0, cur));
-        if (!payments.isEmpty()) {
-            full.append("Выплаты:\n");
-            for (PaymentRecord p : payments) {
-                full.append(String.format(Locale.US, "• %s: %.2f %s (%s)\n",
-                        p.date, p.amountKopecks / 100.0, p.currency, p.note));
-            }
-        }
-
-        Intent sendIntent = new Intent(Intent.ACTION_SEND);
-        sendIntent.setType("text/plain");
-        sendIntent.putExtra(Intent.EXTRA_SUBJECT, "Отчёт по зарплате за " + title);
-        sendIntent.putExtra(Intent.EXTRA_TEXT, full.toString());
-        startActivity(Intent.createChooser(sendIntent, "Отправить отчёт через..."));
-    }
-
     private void showAddPaymentDialog(Salary s) {
+        String sCur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
+
         LinearLayout layout = new LinearLayout(requireContext());
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(pad, pad, pad, 0);
+
+        // Выбор стандартной категории платежа + кнопки + и −
+        LinearLayout catRow = new LinearLayout(requireContext());
+        catRow.setOrientation(LinearLayout.HORIZONTAL);
+        catRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        Spinner spCat = new Spinner(requireContext());
+        spCat.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button btnAddCat = new Button(requireContext());
+        btnAddCat.setText("+");
+        btnAddCat.setMinimumWidth(0);
+        btnAddCat.setMinWidth(0);
+
+        Button btnRemoveCat = new Button(requireContext());
+        btnRemoveCat.setText("−");
+        btnRemoveCat.setTextColor(Color.parseColor("#C62828"));
+        btnRemoveCat.setMinimumWidth(0);
+        btnRemoveCat.setMinWidth(0);
+
+        catRow.addView(spCat);
+        catRow.addView(btnAddCat);
+        catRow.addView(btnRemoveCat);
+        layout.addView(catRow);
+
+        EditText etNote = new EditText(requireContext());
+        etNote.setHint("Наименование платежа (напр. Аванс на карту)");
+        layout.addView(etNote);
+
+        setupPaymentCategorySpinner(spCat, btnAddCat, btnRemoveCat, etNote);
 
         String[] currencies = {"BYN", "EUR", "USD", "RUB"};
         LinearLayout row = new LinearLayout(requireContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
 
         EditText etAmount = new EditText(requireContext());
-        etAmount.setHint("Сумма выплаты");
+        etAmount.setHint("Сумма");
         etAmount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         etAmount.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Spinner spCurrency = new Spinner(requireContext());
-        spCurrency.setAdapter(new ArrayAdapter<>(requireContext(),
+        spCurrency.setAdapter(new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, currencies));
         for (int i = 0; i < currencies.length; i++) {
-            if (currencies[i].equalsIgnoreCase(s.currency)) {
+            if (currencies[i].equalsIgnoreCase(sCur)) {
                 spCurrency.setSelection(i);
                 break;
             }
@@ -462,12 +466,8 @@ public class SalaryHistoryFragment extends DialogFragment {
         });
         layout.addView(etDate);
 
-        EditText etNote = new EditText(requireContext());
-        etNote.setHint("Комментарий (например: аванс на карту, расчёт)");
-        layout.addView(etNote);
-
         new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Новая выплата за " + formatMonthTitle(s.month))
+                .setTitle("Записать выплату (" + formatMonthTitle(s.month) + ")")
                 .setView(layout)
                 .setPositiveButton("Сохранить", (d, w) -> {
                     String raw = etAmount.getText().toString().trim().replace(',', '.');
@@ -481,39 +481,276 @@ public class SalaryHistoryFragment extends DialogFragment {
                     }
                     String payCur = currencies[spCurrency.getSelectedItemPosition()];
                     String note = etNote.getText().toString().trim();
-                    if (note.isEmpty()) note = "Выплата";
+                    if (note.isEmpty()) note = "Платёж от бухгалтера";
 
                     List<PaymentRecord> list = parsePayments(s.paymentsJson);
                     list.add(new PaymentRecord(etDate.getText().toString(), Math.round(val * 100), payCur, note));
                     s.paymentsJson = serializePayments(list);
                     dao.saveSalary(s);
-                    reloadList();
-                    Toast.makeText(requireContext(), "Выплата учтена", Toast.LENGTH_SHORT).show();
+                    loadHistory();
+                    Toast.makeText(requireContext(), "Выплата записана", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
     }
 
-    private long calculateTotalPaidInTargetCurrency(Salary s) {
-        String targetCur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
-        long total = 0L;
-        for (PaymentRecord p : parsePayments(s.paymentsJson)) {
-            total += settingsManager.convertKopecks(p.amountKopecks, p.currency, targetCur);
-        }
-        return total;
+    private void setupPaymentCategorySpinner(Spinner spinner, Button btnAdd, Button btnRemove, EditText etTarget) {
+        List<String> items = new ArrayList<String>();
+        items.add("Выберите тип платежа...");
+        items.addAll(settingsManager.getPaymentCategories());
+
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(requireContext(),
+                android.R.layout.simple_spinner_item, items);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+
+        final boolean[] skipFirst = {true};
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (skipFirst[0]) {
+                    skipFirst[0] = false;
+                    return;
+                }
+                if (pos > 0) {
+                    etTarget.setText(items.get(pos));
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
+        btnAdd.setOnClickListener(v -> {
+            EditText etNewCat = new EditText(requireContext());
+            etNewCat.setHint("Название платежа (напр. Аванс)");
+            LinearLayout box = new LinearLayout(requireContext());
+            box.setPadding(48, 24, 48, 8);
+            box.addView(etNewCat, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            new AlertDialog.Builder(requireContext())
+                    .setTitle("Новый тип платежа")
+                    .setView(box)
+                    .setPositiveButton("Добавить", (d, w) -> {
+                        String cat = etNewCat.getText().toString().trim();
+                        if (cat.isEmpty()) return;
+                        settingsManager.addPaymentCategory(cat);
+                        items.clear();
+                        items.add("Выберите тип платежа...");
+                        items.addAll(settingsManager.getPaymentCategories());
+                        adapter.notifyDataSetChanged();
+                        int newIdx = items.indexOf(cat);
+                        if (newIdx > 0) spinner.setSelection(newIdx);
+                        etTarget.setText(cat);
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+        });
+
+        btnRemove.setOnClickListener(v -> {
+            List<String> currentCats = settingsManager.getPaymentCategories();
+            if (currentCats.isEmpty()) {
+                Toast.makeText(requireContext(), "Список пуст", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String[] catArray = currentCats.toArray(new String[0]);
+            new AlertDialog.Builder(requireContext())
+                    .setTitle("Удалить тип платежа")
+                    .setItems(catArray, (d, which) -> {
+                        String toRemove = catArray[which];
+                        settingsManager.removePaymentCategory(toRemove);
+                        items.clear();
+                        items.add("Выберите тип платежа...");
+                        items.addAll(settingsManager.getPaymentCategories());
+                        adapter.notifyDataSetChanged();
+                        spinner.setSelection(0);
+                        if (etTarget.getText().toString().trim().equalsIgnoreCase(toRemove)) {
+                            etTarget.setText("");
+                        }
+                        Toast.makeText(requireContext(), "Удалено: " + toRemove, Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+        });
     }
+    private void showSalaryActionsDialog(Salary s) {
+        String cur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
+        List<PaymentRecord> payments = parsePayments(s.paymentsJson);
+        long paid = getTotalPaidKopecks(s);
+        long remaining = s.totalAmount - paid;
+
+        StringBuilder info = new StringBuilder();
+        info.append("Рейсов: ").append(s.tripsCount)
+                .append(" | Дней: ").append(s.totalBelarusDays)
+                .append(" | Пробег: ").append(s.totalDistance).append(" км\n\n");
+
+        if (s.detailsText != null && !s.detailsText.trim().isEmpty()) {
+            info.append("Начисления и вычеты:\n").append(s.detailsText).append("\n\n");
+        }
+
+        info.append(String.format(Locale.US, "Начислено: %.2f %s\n", s.totalAmount / 100.0, cur));
+        info.append(String.format(Locale.US, "Выплачено бухгалтером: %.2f %s\n", paid / 100.0, cur));
+        if (!payments.isEmpty()) {
+            for (PaymentRecord p : payments) {
+                info.append(String.format(Locale.US, "  • %s (%s): %.2f %s\n",
+                        p.note, p.date, p.amountKopecks / 100.0, p.currency));
+            }
+        }
+        info.append(String.format(Locale.US, "Остаток долга: %.2f %s", remaining / 100.0, cur));
+
+        float density = getResources().getDisplayMetrics().density;
+        int pad = (int) (18 * density);
+
+        ScrollView scrollView = new ScrollView(requireContext());
+        LinearLayout container = new LinearLayout(requireContext());
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(pad, pad, pad, pad);
+
+        TextView tvInfo = new TextView(requireContext());
+        tvInfo.setText(info.toString());
+        tvInfo.setTextSize(14f);
+        tvInfo.setTextColor(Color.parseColor("#212121"));
+        tvInfo.setPadding(0, 0, 0, (int) (14 * density));
+        container.addView(tvInfo);
+
+        androidx.appcompat.app.AlertDialog[] dialogHolder = new androidx.appcompat.app.AlertDialog[1];
+
+        MaterialButton btnShare = new MaterialButton(requireContext());
+        btnShare.setText("📤 Отправить отчёт бухгалтеру");
+        btnShare.setOnClickListener(v -> {
+            if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+            shareHistorySalaryReport(s);
+        });
+        container.addView(btnShare);
+
+        if (!payments.isEmpty()) {
+            MaterialButton btnDelLastPay = new MaterialButton(requireContext(), null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            btnDelLastPay.setText("Удалить последнюю выплату");
+            btnDelLastPay.setOnClickListener(v -> {
+                payments.remove(payments.size() - 1);
+                s.paymentsJson = serializePayments(payments);
+                dao.saveSalary(s);
+                if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+                loadHistory();
+                Toast.makeText(requireContext(), "Последняя выплата удалена", Toast.LENGTH_SHORT).show();
+            });
+            container.addView(btnDelLastPay);
+        }
+
+        MaterialButton btnCloseMonth = new MaterialButton(requireContext(), null,
+                com.google.android.material.R.attr.materialButtonTonalStyle);
+        btnCloseMonth.setText("🔒 Закрыть месяц");
+        btnCloseMonth.setOnClickListener(v -> {
+            s.isClosed = true;
+            dao.saveSalary(s);
+            if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+            loadHistory();
+            Toast.makeText(requireContext(), "Месяц закрыт ✓", Toast.LENGTH_SHORT).show();
+        });
+        container.addView(btnCloseMonth);
+
+        MaterialButton btnDeleteSalary = new MaterialButton(requireContext(), null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnDeleteSalary.setText("🗑 Удалить ведомость");
+        btnDeleteSalary.setTextColor(Color.parseColor("#C62828"));
+        btnDeleteSalary.setOnClickListener(v -> {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("Удалить ведомость?")
+                    .setMessage("Ведомость за " + formatMonthTitle(s.month) + " и все записанные в ней выплаты будут удалены.")
+                    .setPositiveButton("Удалить", (d2, w2) -> {
+                        dao.deleteSalary(s);
+                        if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+                        loadHistory();
+                        Toast.makeText(requireContext(), "Ведомость удалена", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+        });
+        container.addView(btnDeleteSalary);
+
+        scrollView.addView(container);
+
+        dialogHolder[0] = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Детали: " + formatMonthTitle(s.month))
+                .setView(scrollView)
+                .setPositiveButton("Закрыть окно", null)
+                .show();
+    }
+
+    private void shareHistorySalaryReport(Salary s) {
+        String title = formatMonthTitle(s.month);
+        String cur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
+        List<PaymentRecord> payments = parsePayments(s.paymentsJson);
+        long paid = getTotalPaidKopecks(s);
+
+        String baseReport;
+        try {
+            SalaryService.SalaryBreakdown fresh = salaryService.calculateForMonth(s.month, cur);
+            baseReport = SalaryService.buildShareableReportText(fresh, title);
+        } catch (Exception e) {
+            StringBuilder fallback = new StringBuilder();
+            fallback.append("📊 ОТЧЁТ ПО ЗАРПЛАТЕ: ").append(title).append("\n");
+            fallback.append("Валюта ведомости: ").append(cur).append("\n");
+            fallback.append("Всего рейсов: ").append(s.tripsCount).append(" | Пробег: ").append(s.totalDistance).append(" км\n");
+            fallback.append("--------------------------------\n");
+            if (s.detailsText != null && !s.detailsText.isEmpty()) {
+                fallback.append(s.detailsText).append("\n");
+            }
+            fallback.append("--------------------------------\n");
+            fallback.append(String.format(Locale.US, "💰 НАЧИСЛЕНО ЗА ПЕРИОД: %.2f %s", s.totalAmount / 100.0, cur));
+            baseReport = fallback.toString();
+        }
+
+        String fullText = SalaryService.buildFullMonthShareableReport(
+                baseReport,
+                cur,
+                s.totalAmount,
+                payments,
+                paid,
+                s.isClosed
+        );
+
+        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+        sendIntent.setType("text/plain");
+        sendIntent.putExtra(Intent.EXTRA_SUBJECT, "Отчёт по зарплате за " + title);
+        sendIntent.putExtra(Intent.EXTRA_TEXT, fullText);
+        startActivity(Intent.createChooser(sendIntent, "Отправить отчёт через..."));
+    }
+
+    private long getTotalPaidKopecks(Salary s) {
+        String targetCur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
+        long sum = 0L;
+        for (PaymentRecord p : parsePayments(s.paymentsJson)) {
+            sum += settingsManager.convertKopecks(p.amountKopecks, p.currency, targetCur);
+        }
+        return sum;
+    }
+
+    private String formatMonthTitle(String ymStr) {
+        try {
+            YearMonth ym = YearMonth.parse(ymStr);
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("LLLL yyyy", new Locale("ru"));
+            String raw = ym.format(fmt);
+            return raw.substring(0, 1).toUpperCase(Locale.getDefault()) + raw.substring(1);
+        } catch (Exception e) {
+            return ymStr;
+        }
+    }
+
     public static List<PaymentRecord> parsePayments(String json) {
-        List<PaymentRecord> list = new ArrayList<>();
-        if (json == null || json.isEmpty()) return list;
+        List<PaymentRecord> list = new ArrayList<PaymentRecord>();
+        if (json == null || json.trim().isEmpty()) return list;
         try {
             JSONArray arr = new JSONArray(json);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 list.add(new PaymentRecord(
                         o.optString("date", ""),
-                        o.optLong("amountKopecks", 0L),
+                        o.optLong("amountKopecks", 0),
                         o.optString("currency", "BYN"),
-                        o.optString("note", "Выплата")
+                        o.optString("note", "Платёж от бухгалтера")
                 ));
             }
         } catch (Exception ignored) {

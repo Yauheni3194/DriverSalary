@@ -238,7 +238,7 @@ public class TripsFragment extends Fragment {
                 tvStatus.setText("В ПУТИ");
                 tvStatus.setTextColor(Color.WHITE);
 
-                tvTitle.setText(String.format(Locale.getDefault(), "Рейс №%d (старт %s)", t.id, t.startDate));
+                tvTitle.setText(String.format(Locale.getDefault(), "Рейс №%s (старт %s)", t.getDisplayNumber(), t.startDate));
                 StringBuilder sb = new StringBuilder();
                 sb.append(String.format(Locale.getDefault(), "Одометр: %d км | Чеков: %d", t.startOdometer, receiptsCount));
                 if (!routeSummary.isEmpty()) {
@@ -257,7 +257,7 @@ public class TripsFragment extends Fragment {
                 tvStatus.setTextColor(Color.WHITE);
 
                 long totalDays = SalaryService.calculateTotalDays(t.startDate, t.endDate);
-                tvTitle.setText(String.format(Locale.getDefault(), "Рейс №%d (%s — %s)", t.id, t.startDate, t.endDate));
+                tvTitle.setText(String.format(Locale.getDefault(), "Рейс №%s (%s — %s)", t.getDisplayNumber(), t.startDate, t.endDate));
 
                 StringBuilder sb = new StringBuilder();
                 sb.append(String.format(Locale.getDefault(), "Пробег: %d км | Всего: %d дн. | Простой: %d дн. | Чеков: %d",
@@ -284,6 +284,7 @@ public class TripsFragment extends Fragment {
     private void showTripDialog(@Nullable Trip existingTrip) {
         View dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_add_trip, null);
         TextView tvDialogHint = dialogView.findViewById(R.id.tv_dialog_hint);
+        EditText etTripNumber = dialogView.findViewById(R.id.et_trip_number);
         EditText etStartDate = dialogView.findViewById(R.id.et_start_date);
         EditText etStartOdo = dialogView.findViewById(R.id.et_start_odo);
         EditText etEndDate = dialogView.findViewById(R.id.et_end_date);
@@ -318,6 +319,9 @@ public class TripsFragment extends Fragment {
             }
             addRouteCountryRow(containerRouteCountries, routeRows, "", 0, "");
         } else {
+            if (existingTrip.tripNumber != null) {
+                etTripNumber.setText(existingTrip.tripNumber);
+            }
             etStartDate.setText(existingTrip.startDate);
             etStartOdo.setText(String.valueOf(existingTrip.startOdometer));
             if (existingTrip.endDate != null && !existingTrip.endDate.isEmpty()) {
@@ -360,7 +364,7 @@ public class TripsFragment extends Fragment {
         setupDynamicHint(tilIdleDays, etIdleDays, "Дней простоя — 0", "Дней простоя");
 
         AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
-                .setTitle(isEditMode ? "Рейс №" + existingTrip.id : "Новый рейс (старт)")
+                .setTitle(isEditMode ? "Рейс №" + existingTrip.getDisplayNumber() : "Новый рейс (старт)")
                 .setView(dialogView)
                 .setPositiveButton("Сохранить", null)
                 .setNegativeButton("Отмена", null);
@@ -436,6 +440,7 @@ public class TripsFragment extends Fragment {
             }
 
             Trip trip = isEditMode ? existingTrip : new Trip();
+            trip.tripNumber = etTripNumber.getText().toString().trim();
             trip.startDate = startStr;
             trip.startOdometer = startOdo;
             trip.advanceAmount = 0L;
@@ -719,23 +724,13 @@ public class TripsFragment extends Fragment {
         }
     }
     private void showSingleTripCalculationDialog(Trip trip) {
-        String targetCur = settings.getSelectedSalaryCurrency();
-        SalaryService.SalaryBreakdown res = salaryService.calculateForSingleTrip(trip, targetCur);
-        String message = String.format(Locale.getDefault(),
-                "Период: %s\nПробег: %d км | Оплачиваемый простой: %d дн.\n\n%s\n\nИТОГО ЗА РЕЙС: %.2f %s",
-                trip.isCompleted ? (trip.startDate + " — " + trip.endDate) : ("с " + trip.startDate + " (в пути)"),
-                res.totalDistance,
-                res.paidIdleDays,
-                res.detailsText,
-                res.totalKopecks / 100.0,
-                res.targetCurrency
+        TripCalculationFragment fragment = TripCalculationFragment.newInstance(
+                trip.id,
+                settings.getSelectedSalaryCurrency()
         );
-        new AlertDialog.Builder(requireContext())
-                .setTitle("Расчёт за рейс №" + trip.id)
-                .setMessage(message)
-                .setPositiveButton("Закрыть", null)
-                .show();
+        fragment.show(getParentFragmentManager(), "trip_calculation");
     }
+
     private void showAddReceiptForTripDialog(long tripId, Runnable onSavedCallback) {
         View rView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_add_receipt, null);
         Spinner spinnerCategory = rView.findViewById(R.id.spinner_receipt_category);

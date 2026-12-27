@@ -29,6 +29,7 @@ public class BackupService {
         for (Trip t : dao.getAllTrips()) {
             JSONObject obj = new JSONObject();
             obj.put("id", t.id);
+            obj.put("tripNumber", t.tripNumber != null ? t.tripNumber : "");
             obj.put("startDate", t.startDate != null ? t.startDate : "");
             obj.put("endDate", t.endDate != null ? t.endDate : "");
             obj.put("startOdometer", t.startOdometer);
@@ -97,6 +98,7 @@ public class BackupService {
             JSONObject obj = tripsArray.getJSONObject(i);
             Trip t = new Trip();
             t.id = obj.getLong("id");
+            t.tripNumber = obj.optString("tripNumber", "");
             t.startDate = obj.optString("startDate", "");
             t.endDate = obj.optString("endDate", "");
             t.startOdometer = obj.optInt("startOdometer", 0);

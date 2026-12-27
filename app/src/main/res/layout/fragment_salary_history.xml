@@ -1,89 +1,149 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout
-
-    xmlns:app="http://android.com"
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="#FAFAFA"
     android:orientation="vertical"
-    android:padding="16dp"
-    android:background="#FAFAFA">
+    android:padding="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
+        android:layout_marginBottom="10dp"
         android:gravity="center_vertical"
-        android:layout_marginBottom="10dp">
+        android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_history_back"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            app:cornerRadius="10dp"
-            app:strokeColor="#90CAF9"
             android:text="← Назад"
-            android:textColor="#1565C0" />
+            android:textColor="#1565C0"
+            app:cornerRadius="10dp"
+            app:strokeColor="#90CAF9" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:layout_marginStart="12dp"
+            android:layout_weight="1"
             android:text="История зарплат"
+            android:textColor="#212121"
             android:textSize="20sp"
-            android:textStyle="bold"
-            android:textColor="#212121" />
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btn_history_year_filter"
-        style="@style/Widget.Material3.Button.TonalButton"
+    <!-- Два компактных фильтра в одну строку: Период + Статус -->
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp"
-        app:cornerRadius="12dp"
-        app:backgroundTint="#E3F2FD"
-        android:textColor="#0D47A1"
-        android:textStyle="bold"
-        android:text="Период: 2026 год ▼"
-        android:layout_marginBottom="10dp" />
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
+        android:orientation="horizontal">
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_history_year_filter"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="2026 год ▼"
+            android:textColor="#0D47A1"
+            android:textSize="13.5sp"
+            android:textStyle="bold"
+            app:backgroundTint="#E3F2FD"
+            app:cornerRadius="12dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_history_status_filter"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Статус: Все ▼"
+            android:textColor="#0D47A1"
+            android:textSize="13.5sp"
+            android:textStyle="bold"
+            app:backgroundTint="#E3F2FD"
+            app:cornerRadius="12dp" />
+    </LinearLayout>
+
+    <!-- Сводка по закрытым и открытым месяцам -->
     <LinearLayout
         android:id="@+id/card_yearly_summary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
         android:orientation="vertical"
         android:padding="14dp"
-        android:layout_marginBottom="12dp"
         android:visibility="gone">
 
         <TextView
             android:id="@+id/tv_yearly_total"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Итого за 2026 год: 0.00 руб."
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:textColor="#0D47A1" />
+            android:text="Закрытые месяцы (2026 год):"
+            android:textColor="#0D47A1"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tv_yearly_stats"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Пробег: 0 км | Рейсов: 0 | Чеки: 0.00 руб."
-            android:textSize="13sp"
-            android:textColor="#1565C0" />
+            android:text="Выплачено: 0.00 BYN"
+            android:textColor="#1565C0"
+            android:textSize="13.5sp" />
+
+        <LinearLayout
+            android:id="@+id/layout_open_months_summary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginBottom="8dp"
+                android:background="#BBDEFB" />
+
+            <TextView
+                android:id="@+id/tv_open_months_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Открытые месяцы:"
+                android:textColor="#E65100"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_open_months_stats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="Начислено: 0.00 BYN"
+                android:textColor="#BF360C"
+                android:textSize="13sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <TextView
         android:id="@+id/tv_history_empty"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="За выбранный период сохранённых расчётов нет."
         android:gravity="center"
         android:padding="24dp"
+        android:text="За выбранный период сохранённых расчётов нет."
         android:textColor="#757575"
         android:visibility="gone" />
 

@@ -8,6 +8,7 @@ public class Trip {
     @PrimaryKey(autoGenerate = true)
     public long id;
 
+    public String tripNumber;     // Необязательный номер путевого листа / рейса
     public String startDate;      // Дата начала ("2026-12-12")
     public String endDate;        // Дата окончания (null или "" пока в пути)
     public int startOdometer;     // Одометр на начало
@@ -19,7 +20,13 @@ public class Trip {
 
     // JSON-массив этапов маршрута: [{"role":"start","country":"Беларусь","days":2,"currency":"BYN"}, ...]
     public String countriesJson;
-    public long advanceAmount;      // Выдано на расходы в рейс (в копейках/центах)
-    public String advanceCurrency;  // Валюта аванса ("BYN", "EUR", "USD", "RUB")
+    public long advanceAmount;      // Оставлено для совместимости схемы БД
+    public String advanceCurrency;  // Оставлено для совместимости схемы БД
 
+    public String getDisplayNumber() {
+        if (tripNumber != null && !tripNumber.trim().isEmpty()) {
+            return tripNumber.trim();
+        }
+        return String.valueOf(id);
+    }
 }

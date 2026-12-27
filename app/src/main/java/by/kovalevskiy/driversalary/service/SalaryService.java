@@ -17,6 +17,7 @@ import by.kovalevskiy.driversalary.data.dao.AppDao;
 import by.kovalevskiy.driversalary.data.entity.Receipt;
 import by.kovalevskiy.driversalary.data.entity.Salary;
 import by.kovalevskiy.driversalary.data.entity.Trip;
+import by.kovalevskiy.driversalary.ui.SalaryHistoryFragment;
 
 public class SalaryService {
 
@@ -39,17 +40,24 @@ public class SalaryService {
         public final String subtitle;
         public final long amountKopecks;
         public final boolean isDeduction;
+        public final boolean isReceiptsItem;
 
         public BreakdownItem(String title, String subtitle, long amountKopecks, boolean isDeduction) {
+            this(title, subtitle, amountKopecks, isDeduction, false);
+        }
+
+        public BreakdownItem(String title, String subtitle, long amountKopecks, boolean isDeduction, boolean isReceiptsItem) {
             this.title = title;
             this.subtitle = subtitle;
             this.amountKopecks = amountKopecks;
             this.isDeduction = isDeduction;
+            this.isReceiptsItem = isReceiptsItem;
         }
     }
 
     public static class TripReportItem {
         public long tripId;
+        public String tripDisplayNumber;
         public String periodText;
         public String routeSummary;
         public int distance;
@@ -144,7 +152,8 @@ public class SalaryService {
             if (!targetMonth.isBefore(activeStartMonth)) {
                 throw new IllegalStateException(
                         "Невозможно рассчитать зарплату за " + yearMonth + ":\n" +
-                                "у вас есть незавершённый рейс №" + activeTrip.id + " (старт " + activeTrip.startDate + ").\n\n" +
+                                "у вас есть незавершённый рейс №" + activeTrip.getDisplayNumber() +
+                                " (старт " + activeTrip.startDate + ").\n\n" +
                                 "Сначала завершите его во вкладке «Рейсы»."
                 );
             }
@@ -160,7 +169,7 @@ public class SalaryService {
         return calculateInternal(
                 Collections.singletonList(trip),
                 receipts,
-                "Рейс №" + trip.id,
+                "Рейс №" + trip.getDisplayNumber(),
                 null,
                 targetCurrency,
                 false
@@ -239,6 +248,7 @@ public class SalaryService {
 
             TripReportItem tr = new TripReportItem();
             tr.tripId = t.id;
+            tr.tripDisplayNumber = t.getDisplayNumber();
             tr.periodText = t.isCompleted ? (t.startDate + " — " + t.endDate) : ("с " + t.startDate + " (в пути)");
             tr.routeSummary = routeSb.length() > 0 ? routeSb.toString() : "Маршрут не указан";
             tr.distance = dist;
@@ -251,10 +261,8 @@ public class SalaryService {
             tr.tripNetKopecks = tripDistTarget + tripDailyTarget + tripIdleTarget + tripReceiptsTarget;
             res.tripReports.add(tr);
         }
-
         long runningTotalTarget = 0L;
-
-        // 1. Пробег
+// 1. Пробег
         if (tariffKmKopecks > 0) {
             long distPayNative = res.totalDistance * tariffKmKopecks;
             res.distancePayKopecks = settings.convertKopecks(distPayNative, tariffKmCur, cur);
@@ -262,8 +270,7 @@ public class SalaryService {
             String sub = String.format(Locale.US, "%d км × %.2f %s", res.totalDistance, tariffKmKopecks / 100.0, tariffKmCur);
             res.items.add(new BreakdownItem("Оплата за пробег", sub, res.distancePayKopecks, false));
         }
-
-        // 2. Суточные по странам
+// 2. Суточные по странам
         long totalDailyTarget = 0L;
         for (Map.Entry<String, Integer> entry : countryDaysMap.entrySet()) {
             String[] parts = entry.getKey().split("\\|");
@@ -279,8 +286,7 @@ public class SalaryService {
         }
         res.dailyPayKopecks = totalDailyTarget;
         runningTotalTarget += totalDailyTarget;
-
-        // 3. Простой
+// 3. Простой
         if (res.paidIdleDays > 0 && idleRateKopecks > 0) {
             long idlePayNative = res.paidIdleDays * idleRateKopecks;
             res.idlePayKopecks = settings.convertKopecks(idlePayNative, idleRateCur, cur);
@@ -288,8 +294,7 @@ public class SalaryService {
             String sub = String.format(Locale.US, "%d опл. дн. × %.2f %s", res.paidIdleDays, idleRateKopecks / 100.0, idleRateCur);
             res.items.add(new BreakdownItem("Оплата простоя", sub, res.idlePayKopecks, false));
         }
-
-        // 4. Дополнительные пункты формулы (оклады, премии, удержания)
+// 4. Дополнительные пункты формулы (оклады, премии, удержания)
         for (SettingsManager.CustomFormulaRule rule : settings.getCustomFormulaRules()) {
             if (rule.value == 0) continue;
             long ruleNativeKopecks = 0L;
@@ -314,8 +319,7 @@ public class SalaryService {
                 res.items.add(new BreakdownItem(rule.name, sub, convertedRule, true));
             }
         }
-
-        // 5. Чеки к компенсации
+// 5. Чеки к компенсации
         long totalReceiptsTarget = 0L;
         for (Receipt r : receipts) {
             String rCur = (r.currency == null || r.currency.isEmpty()) ? "BYN" : r.currency;
@@ -324,14 +328,28 @@ public class SalaryService {
         res.receiptsPayKopecks = totalReceiptsTarget;
         if (receipts.size() > 0 || totalReceiptsTarget > 0) {
             runningTotalTarget += totalReceiptsTarget;
-            res.items.add(new BreakdownItem("Компенсация чеков", receipts.size() + " шт.", totalReceiptsTarget, false));
+            res.items.add(new BreakdownItem("Компенсация чеков", receipts.size() + " шт.", totalReceiptsTarget, false, true));
         }
-
         res.totalKopecks = runningTotalTarget;
         res.detailsText = buildPlainDetailsSummary(res);
         return res;
     }
-
+    public static String buildPlainDetailsSummary(SalaryBreakdown res) {
+        StringBuilder sb = new StringBuilder();
+        for (BreakdownItem item : res.items) {
+            String sign = item.isDeduction ? "-" : "+";
+            sb.append(String.format(Locale.US, "• %s (%s): %s%.2f %s\n",
+                    item.title, item.subtitle, sign, item.amountKopecks / 100.0, res.targetCurrency));
+        }
+        if (!res.tripReports.isEmpty()) {
+            sb.append("\nДетализация по рейсам (").append(res.tripReports.size()).append("):\n");
+            for (TripReportItem tr : res.tripReports) {
+                sb.append(String.format(Locale.US, "— Рейс №%s (%s): %d км | %s → %.2f %s\n",
+                        tr.tripDisplayNumber, tr.periodText, tr.distance, tr.routeSummary, tr.tripNetKopecks / 100.0, res.targetCurrency));
+            }
+        }
+        return sb.toString().trim();
+    }
     public static String buildShareableReportText(SalaryBreakdown res, String titleLabel) {
         String cur = res.targetCurrency;
         StringBuilder sb = new StringBuilder();
@@ -346,11 +364,11 @@ public class SalaryService {
                     item.title, item.subtitle, sign, item.amountKopecks / 100.0, cur));
         }
         sb.append("--------------------------------\n");
-        sb.append(String.format(Locale.US, "💰 ИТОГО ЗА ПЕРИОД: %.2f %s\n", res.totalKopecks / 100.0, cur));
+        sb.append(String.format(Locale.US, "💰 НАЧИСЛЕНО ЗА ПЕРИОД: %.2f %s\n", res.totalKopecks / 100.0, cur));
         if (!res.tripReports.isEmpty()) {
             sb.append("\n🚛 ОТЧЁТ ПО КАЖДОМУ РЕЙСУ:\n");
             for (TripReportItem tr : res.tripReports) {
-                sb.append(String.format(Locale.US, "\nРейс №%d (%s)\n", tr.tripId, tr.periodText));
+                sb.append(String.format(Locale.US, "\nРейс №%s (%s)\n", tr.tripDisplayNumber, tr.periodText));
                 sb.append("Маршрут: ").append(tr.routeSummary).append("\n");
                 sb.append(String.format(Locale.US, "Пробег: %d км | Простой: %d дн.\n", tr.distance, tr.idleDays));
                 if (tr.receiptsPayKopecks > 0) {
@@ -361,23 +379,65 @@ public class SalaryService {
         }
         return sb.toString();
     }
-
-
-    public static String buildPlainDetailsSummary(SalaryBreakdown res) {
-        StringBuilder sb = new StringBuilder();
-        for (BreakdownItem item : res.items) {
-            String sign = item.isDeduction ? "-" : "+";
-            sb.append(String.format(Locale.US, "• %s (%s): %s%.2f %s\n",
-                    item.title, item.subtitle, sign, item.amountKopecks / 100.0, res.targetCurrency));
-        }
-        if (!res.tripReports.isEmpty()) {
-            sb.append("\nДетализация по рейсам (").append(res.tripReports.size()).append("):\n");
-            for (TripReportItem tr : res.tripReports) {
-                sb.append(String.format(Locale.US, "— Рейс №%d (%s): %d км | %s → %.2f %s\n",
-                        tr.tripId, tr.periodText, tr.distance, tr.routeSummary, tr.tripNetKopecks / 100.0, res.targetCurrency));
+    public static String buildFullMonthShareableReport(
+            String baseReportText,
+            String currency,
+            long accruedKopecks,
+            List<SalaryHistoryFragment.PaymentRecord> payments,
+            long paidKopecks,
+            boolean isClosed
+    ) {
+        StringBuilder full = new StringBuilder(baseReportText.trim());
+        full.append("\n--------------------------------\n");
+        full.append(String.format(Locale.US, "ВЫПЛАЧЕНО БУХГАЛТЕРОМ: %.2f %s\n", paidKopecks / 100.0, currency));
+        if (payments != null && !payments.isEmpty()) {
+            for (SalaryHistoryFragment.PaymentRecord p : payments) {
+                full.append(String.format(Locale.US, "• %s (%s): %.2f %s\n",
+                        p.note, p.date, p.amountKopecks / 100.0, p.currency));
             }
         }
-        return sb.toString().trim();
+        full.append("--------------------------------\n");
+        if (isClosed) {
+            full.append("Статус: МЕСЯЦ ЗАКРЫТ ✓\n");
+        } else {
+            long remaining = accruedKopecks - paidKopecks;
+            full.append(String.format(Locale.US, "ИТОГО ОСТАТОК К ВЫПЛАТЕ: %.2f %s\n", remaining / 100.0, currency));
+        }
+        return full.toString();
+    }
+    public static String buildSingleTripShareableText(Trip trip, SalaryBreakdown res) {
+        String cur = res.targetCurrency;
+        StringBuilder sb = new StringBuilder();
+        sb.append("🚛 ОТЧЁТ ПО РЕЙСУ №").append(trip.getDisplayNumber()).append("\n");
+        String periodText = trip.isCompleted
+                ? (trip.startDate + " — " + trip.endDate)
+                : ("с " + trip.startDate + " (в пути)");
+        sb.append("Период: ").append(periodText).append("\n");
+        if (!res.tripReports.isEmpty()) {
+            sb.append("Маршрут: ").append(res.tripReports.get(0).routeSummary).append("\n");
+        }
+        if (trip.isCompleted) {
+            sb.append(String.format(Locale.US, "Пробег: %d км (одометр: %d — %d) | Простой: %d дн.\n",
+                    res.totalDistance, trip.startOdometer, trip.endOdometer, trip.idleDays));
+        } else {
+            sb.append(String.format(Locale.US, "Начальный одометр: %d км | Простой: %d дн.\n",
+                    trip.startOdometer, trip.idleDays));
+        }
+        sb.append("Валюта расчёта: ").append(cur).append("\n");
+        sb.append("--------------------------------\n");
+        sb.append("НАЧИСЛЕНИЯ И ВЫЧЕТЫ:\n");
+        if (res.items.isEmpty()) {
+            sb.append("• Нет начислений\n");
+        } else {
+            for (BreakdownItem item : res.items) {
+                String sign = item.isDeduction ? "-" : "+";
+                sb.append(String.format(Locale.US, "• %s (%s): %s%.2f %s\n",
+                        item.title, item.subtitle, sign, item.amountKopecks / 100.0, cur));
+            }
+        }
+        sb.append("--------------------------------\n");
+        sb.append(String.format(Locale.US, "💰 ИТОГО ЗА РЕЙС: %.2f %s", res.totalKopecks / 100.0, cur));
+        return sb.toString();
     }
     public void saveBreakdownToHistory(SalaryBreakdown b) {
         if (b.monthKey == null) return;

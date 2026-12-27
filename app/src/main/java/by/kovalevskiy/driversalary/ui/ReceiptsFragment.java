@@ -156,7 +156,7 @@ public class ReceiptsFragment extends Fragment {
         for (int i = 0; i < allTrips.size(); i++) {
             Trip t = allTrips.get(i);
             String status = t.isCompleted ? (t.startDate + " — " + t.endDate) : ("с " + t.startDate + " (В пути)");
-            tripLabels[i] = "Рейс №" + t.id + " (" + status + ")";
+            tripLabels[i] = "Рейс №" + t.getDisplayNumber() + " (" + status + ")";
         }
 
         new AlertDialog.Builder(requireContext())
@@ -187,7 +187,7 @@ public class ReceiptsFragment extends Fragment {
             currentReceipts = db.appDao().getReceiptsByTripMonth(selectedMonth.toString());
         } else {
             Trip trip = tripsCache.get(selectedTripId);
-            String label = (trip != null) ? ("Рейс №" + trip.id + " ▼") : "Выбранный рейс ▼";
+            String label = (trip != null) ? ("Рейс №" + trip.getDisplayNumber() + " ▼") : "Выбранный рейс ▼";
             binding.btnFilterReceipts.setText(label);
             currentReceipts = db.appDao().getReceiptsByTripId(selectedTripId);
         }
@@ -230,7 +230,7 @@ public class ReceiptsFragment extends Fragment {
                     String tripRange = linkedTrip.isCompleted
                             ? (linkedTrip.startDate + " — " + linkedTrip.endDate)
                             : ("старт " + linkedTrip.startDate + ", в пути");
-                    tripLabel = "Рейс №" + r.tripId + " (" + tripRange + ")";
+                    tripLabel = "Рейс №" + linkedTrip.getDisplayNumber() + " (" + tripRange + ")";
                 } else {
                     tripLabel = "Рейс №" + r.tripId;
                 }
@@ -282,7 +282,7 @@ public class ReceiptsFragment extends Fragment {
             items[0] = "Без привязки к рейсу";
             for (int i = 0; i < allTrips.size(); i++) {
                 Trip t = allTrips.get(i);
-                items[i + 1] = "Рейс №" + t.id + " (" + t.startDate + (t.isCompleted ? " — " + t.endDate : ", В пути") + ")";
+                items[i + 1] = "Рейс №" + t.getDisplayNumber() + " (" + t.startDate + (t.isCompleted ? " — " + t.endDate : ", В пути") + ")";
             }
             new AlertDialog.Builder(requireContext())
                     .setTitle("Выберите рейс для чека")
@@ -464,7 +464,7 @@ public class ReceiptsFragment extends Fragment {
         }
         for (Trip t : allTrips) {
             if (t.id == tripId) {
-                tv.setText("Привязка: Рейс №" + t.id + " (" + t.startDate + ") [изменить]");
+                tv.setText("Привязка: Рейс №" + t.getDisplayNumber() + " (" + t.startDate + ") [изменить]");
                 return;
             }
         }
