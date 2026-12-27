@@ -290,8 +290,8 @@ public class SalaryHistoryFragment extends DialogFragment {
                 bg.setColor(Color.parseColor("#F1F8E9"));
                 bg.setStroke((int) density, Color.parseColor("#A5D6A7"));
             } else {
-                bg.setColor(Color.WHITE);
-                bg.setStroke((int) density, Color.parseColor("#E0E0E0"));
+                bg.setColor(Color.parseColor("#FFF8E1"));
+                bg.setStroke((int) (1.5f * density), Color.parseColor("#FFA000"));
             }
             card.setBackground(bg);
 

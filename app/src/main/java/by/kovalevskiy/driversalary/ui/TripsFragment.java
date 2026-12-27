@@ -47,8 +47,6 @@ import by.kovalevskiy.driversalary.service.SettingsManager;
 public class TripsFragment extends Fragment {
 
     private static final List<String> CURRENCIES = Arrays.asList("BYN", "EUR", "USD", "RUB");
-    private static final String ADD_NEW_COUNTRY_OPTION = "+ Добавить новую страну...";
-
     private FragmentTripsBinding binding;
     private AppDatabase db;
     private SettingsManager settings;
@@ -62,10 +60,9 @@ public class TripsFragment extends Fragment {
         View rootView;
         Spinner spinnerCountry;
         EditText etDays;
-        Spinner spinnerCur;
-        List<String> itemsList;
-        String lastValidCountry = "";
+        List<SettingsManager.CountryRate> rateOptions = new ArrayList<SettingsManager.CountryRate>();
     }
+
 
     @Nullable
     @Override
@@ -298,9 +295,13 @@ public class TripsFragment extends Fragment {
         TextView tvTripReceipts = dialogView.findViewById(R.id.tv_trip_receipts);
 
         List<RouteCountryRow> routeRows = new ArrayList<>();
-        btnAddRouteCountry.setOnClickListener(v ->
-                addRouteCountryRow(containerRouteCountries, routeRows, "", 0, "")
-        );
+        btnAddRouteCountry.setOnClickListener(v -> {
+            if (settings.getAllCountryRates().isEmpty()) {
+                Toast.makeText(requireContext(), "Сначала добавьте страны и суточные в Настройках", Toast.LENGTH_LONG).show();
+                return;
+            }
+            addRouteCountryRow(containerRouteCountries, routeRows, "", 0, "");
+        });
 
         etStartDate.setOnClickListener(v -> {
             etStartDate.setError(null);
@@ -400,17 +401,16 @@ public class TripsFragment extends Fragment {
                 return;
             }
 
-            List<SalaryService.TripLeg> collectedLegs = new ArrayList<>();
+            List<SalaryService.TripLeg> collectedLegs = new ArrayList<SalaryService.TripLeg>();
             int sumCountryDays = 0;
             for (int i = 0; i < routeRows.size(); i++) {
                 RouteCountryRow row = routeRows.get(i);
                 int selIdx = row.spinnerCountry.getSelectedItemPosition();
-                String selectedCountry = (selIdx >= 0 && selIdx < row.itemsList.size())
-                        ? row.itemsList.get(selIdx) : "";
+                SettingsManager.CountryRate pickedRate = (selIdx >= 0 && selIdx < row.rateOptions.size())
+                        ? row.rateOptions.get(selIdx) : null;
                 String daysStr = row.etDays.getText().toString().trim();
-                String cCur = CURRENCIES.get(row.spinnerCur.getSelectedItemPosition());
 
-                boolean hasCountry = !selectedCountry.isEmpty() && !ADD_NEW_COUNTRY_OPTION.equals(selectedCountry);
+                boolean hasCountry = (pickedRate != null && pickedRate.country != null && !pickedRate.country.isEmpty());
                 if (!hasCountry && daysStr.isEmpty()) {
                     continue;
                 }
@@ -422,7 +422,7 @@ public class TripsFragment extends Fragment {
                 if (d < 0) return;
 
                 String role = (i == 0) ? "start" : ((i == routeRows.size() - 1) ? "end" : "mid");
-                collectedLegs.add(new SalaryService.TripLeg(role, selectedCountry, d, cCur));
+                collectedLegs.add(new SalaryService.TripLeg(role, pickedRate.country, d, pickedRate.currency));
                 sumCountryDays += d;
             }
 
@@ -445,10 +445,6 @@ public class TripsFragment extends Fragment {
             trip.startOdometer = startOdo;
             trip.advanceAmount = 0L;
             trip.advanceCurrency = "BYN";
-
-            for (SalaryService.TripLeg leg : collectedLegs) {
-                settings.registerCountryIfMissing(leg.country, leg.currency);
-            }
             trip.countriesJson = SalaryService.serializeTripLegs(collectedLegs);
 
             if (!hasEndDate) {
@@ -533,9 +529,32 @@ public class TripsFragment extends Fragment {
             dialog.dismiss();
         });
     }
-
     private void addRouteCountryRow(LinearLayout container, List<RouteCountryRow> rowsList,
                                     String prefillCountry, int prefillDays, String prefillCurrency) {
+        List<SettingsManager.CountryRate> savedRates = settings.getAllCountryRates();
+        List<SettingsManager.CountryRate> options = new ArrayList<SettingsManager.CountryRate>(savedRates);
+
+        // Если в старом рейсе была страна, которой сейчас нет в Настройках — сохраняем её для совместимости
+        if (prefillCountry != null && !prefillCountry.trim().isEmpty()) {
+            String curToCheck = (prefillCurrency == null || prefillCurrency.trim().isEmpty()) ? "BYN" : prefillCurrency.trim();
+            boolean exists = false;
+            for (SettingsManager.CountryRate r : options) {
+                if (r.country.equalsIgnoreCase(prefillCountry.trim())
+                        && (prefillCurrency == null || prefillCurrency.isEmpty() || r.currency.equalsIgnoreCase(curToCheck))) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                options.add(new SettingsManager.CountryRate(prefillCountry.trim(), curToCheck, 0L));
+            }
+        }
+
+        if (options.isEmpty()) {
+            Toast.makeText(requireContext(), "Сначала добавьте страны и суточные в Настройках", Toast.LENGTH_LONG).show();
+            return;
+        }
+
         LinearLayout rowLayout = new LinearLayout(requireContext());
         rowLayout.setOrientation(LinearLayout.HORIZONTAL);
         rowLayout.setGravity(Gravity.CENTER_VERTICAL);
@@ -543,61 +562,49 @@ public class TripsFragment extends Fragment {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rowParams.topMargin = 10;
         rowLayout.setLayoutParams(rowParams);
+
         Spinner spCountry = new Spinner(requireContext());
-        LinearLayout.LayoutParams spCountryParams = new LinearLayout.LayoutParams(0, 120, 1.5f);
+        LinearLayout.LayoutParams spCountryParams = new LinearLayout.LayoutParams(0, 120, 1.8f);
         spCountry.setLayoutParams(spCountryParams);
+
+        List<String> labels = new ArrayList<String>();
+        int selectedIdx = 0;
+        for (int i = 0; i < options.size(); i++) {
+            SettingsManager.CountryRate r = options.get(i);
+            labels.add(r.country + " (" + r.currency + ")");
+            if (prefillCountry != null && r.country.equalsIgnoreCase(prefillCountry.trim())) {
+                if (prefillCurrency == null || prefillCurrency.isEmpty() || r.currency.equalsIgnoreCase(prefillCurrency.trim())) {
+                    selectedIdx = i;
+                }
+            }
+        }
+
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(requireContext(),
+                android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spCountry.setAdapter(adapter);
+        spCountry.setSelection(selectedIdx);
+
         EditText etDays = new EditText(requireContext());
         etDays.setHint("Дни");
         etDays.setInputType(InputType.TYPE_CLASS_NUMBER);
         if (prefillDays > 0) etDays.setText(String.valueOf(prefillDays));
-        LinearLayout.LayoutParams daysParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.65f);
+        LinearLayout.LayoutParams daysParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f);
         daysParams.leftMargin = 8;
         etDays.setLayoutParams(daysParams);
-        Spinner spCur = new Spinner(requireContext());
-        LinearLayout.LayoutParams curParams = new LinearLayout.LayoutParams(190, 120);
-        curParams.leftMargin = 6;
-        spCur.setLayoutParams(curParams);
-        setupCurrencySpinner(spCur, prefillCurrency.isEmpty() ? "EUR" : prefillCurrency);
+
         Button btnRemove = new Button(requireContext());
         btnRemove.setText("✕");
         LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(96, 96);
-        btnParams.leftMargin = 4;
+        btnParams.leftMargin = 6;
         btnRemove.setLayoutParams(btnParams);
+
         RouteCountryRow rowObj = new RouteCountryRow();
         rowObj.rootView = rowLayout;
         rowObj.spinnerCountry = spCountry;
         rowObj.etDays = etDays;
-        rowObj.spinnerCur = spCur;
-        rowObj.itemsList = new ArrayList<>();
-        refreshCountrySpinnerItems(rowObj, prefillCountry, !prefillCurrency.isEmpty());
-        final boolean[] isInitialBind = {true};
-        spCountry.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (isInitialBind[0]) {
-                    isInitialBind[0] = false;
-                    return;
-                }
-                String chosen = rowObj.itemsList.get(position);
-                if (ADD_NEW_COUNTRY_OPTION.equals(chosen)) {
-                    showQuickAddCountryDialog(newCountryName -> {
-                        for (RouteCountryRow r : rowsList) {
-                            String keep = (r == rowObj) ? newCountryName : r.lastValidCountry;
-                            refreshCountrySpinnerItems(r, keep, false);
-                        }
-                    }, () -> refreshCountrySpinnerItems(rowObj, rowObj.lastValidCountry, true));
-                } else {
-                    rowObj.lastValidCountry = chosen;
-                    String defaultCur = findCurrencyForCountry(chosen);
-                    if (!defaultCur.isEmpty()) {
-                        setupCurrencySpinner(spCur, defaultCur);
-                    }
-                }
-            }
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
+        rowObj.rateOptions = options;
+
         btnRemove.setOnClickListener(v -> {
             if (rowsList.size() <= 1) {
                 Toast.makeText(requireContext(), "В маршруте должна быть хотя бы одна строка", Toast.LENGTH_SHORT).show();
@@ -606,108 +613,14 @@ public class TripsFragment extends Fragment {
             container.removeView(rowLayout);
             rowsList.remove(rowObj);
         });
+
         rowLayout.addView(spCountry);
         rowLayout.addView(etDays);
-        rowLayout.addView(spCur);
         rowLayout.addView(btnRemove);
         container.addView(rowLayout);
         rowsList.add(rowObj);
     }
-    private void refreshCountrySpinnerItems(RouteCountryRow rowObj, String selectCountry, boolean keepCurrentCurrency) {
-        List<String> names = settings.getSavedCountryNames();
-        if (selectCountry != null && !selectCountry.isEmpty() && !ADD_NEW_COUNTRY_OPTION.equals(selectCountry)) {
-            boolean exists = false;
-            for (String n : names) {
-                if (n.equalsIgnoreCase(selectCountry)) {
-                    exists = true;
-                    break;
-                }
-            }
-            if (!exists) names.add(selectCountry);
-        }
-        names.add(ADD_NEW_COUNTRY_OPTION);
-        rowObj.itemsList.clear();
-        rowObj.itemsList.addAll(names);
-        ArrayAdapter adapter = new ArrayAdapter<>(requireContext(),
-                android.R.layout.simple_spinner_item, rowObj.itemsList);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        rowObj.spinnerCountry.setAdapter(adapter);
-        int targetIdx = 0;
-        if (selectCountry != null && !selectCountry.isEmpty()) {
-            for (int i = 0; i < rowObj.itemsList.size(); i++) {
-                if (rowObj.itemsList.get(i).equalsIgnoreCase(selectCountry)) {
-                    targetIdx = i;
-                    break;
-                }
-            }
-        }
-        rowObj.spinnerCountry.setSelection(targetIdx);
-        if (targetIdx < rowObj.itemsList.size() - 1) {
-            String activeCountry = rowObj.itemsList.get(targetIdx);
-            rowObj.lastValidCountry = activeCountry;
-            if (!keepCurrentCurrency) {
-                String defCur = findCurrencyForCountry(activeCountry);
-                if (!defCur.isEmpty()) {
-                    setupCurrencySpinner(rowObj.spinnerCur, defCur);
-                }
-            }
-        }
-    }
-    private String findCurrencyForCountry(String countryName) {
-        for (SettingsManager.CountryRate rate : settings.getAllCountryRates()) {
-            if (rate.country.equalsIgnoreCase(countryName)) {
-                return rate.currency;
-            }
-        }
-        return "";
-    }
-    private interface OnCountryAddedCallback {
-        void onAdded(String countryName);
-    }
-    private void showQuickAddCountryDialog(OnCountryAddedCallback onAdded, Runnable onCancel) {
-        LinearLayout layout = new LinearLayout(requireContext());
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(48, 32, 48, 12);
-        EditText etName = new EditText(requireContext());
-        etName.setHint("Название страны (напр. Польша)");
-        layout.addView(etName);
-        LinearLayout row = new LinearLayout(requireContext());
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        EditText etRate = new EditText(requireContext());
-        etRate.setHint("Суточные в день");
-        etRate.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        etRate.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Spinner spCur = new Spinner(requireContext());
-        setupCurrencySpinner(spCur, "EUR");
-        row.addView(etRate);
-        row.addView(spCur);
-        layout.addView(row);
-        new AlertDialog.Builder(requireContext())
-                .setTitle("Новая страна в справочник")
-                .setView(layout)
-                .setCancelable(false)
-                .setPositiveButton("Добавить", (d, w) -> {
-                    String name = etName.getText().toString().trim();
-                    String rateStr = etRate.getText().toString().trim().replace(",", ".");
-                    if (name.isEmpty()) {
-                        Toast.makeText(requireContext(), "Введите название страны", Toast.LENGTH_SHORT).show();
-                        onCancel.run();
-                        return;
-                    }
-                    long kopecks = 0L;
-                    if (!rateStr.isEmpty()) {
-                        try {
-                            kopecks = Math.round(Double.parseDouble(rateStr) * 100);
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    String cur = CURRENCIES.get(spCur.getSelectedItemPosition());
-                    settings.setCountryDailyRate(name, cur, kopecks);
-                    onAdded.onAdded(name);
-                })
-                .setNegativeButton("Отмена", (d, w) -> onCancel.run())
-                .show();
-    }
+
     private int parseDaysSafe(EditText et) {
         String s = et.getText().toString().trim();
         if (s.isEmpty()) return 0;
