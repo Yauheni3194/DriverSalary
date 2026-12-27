@@ -12,7 +12,6 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -27,10 +26,12 @@ import androidx.fragment.app.Fragment;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -41,6 +42,7 @@ import by.kovalevskiy.driversalary.data.dao.AppDao;
 import by.kovalevskiy.driversalary.data.db.AppDatabase;
 import by.kovalevskiy.driversalary.data.entity.Salary;
 import by.kovalevskiy.driversalary.databinding.FragmentSalaryBinding;
+import by.kovalevskiy.driversalary.service.CurrencyService;
 import by.kovalevskiy.driversalary.service.SalaryService;
 import by.kovalevskiy.driversalary.service.SettingsManager;
 
@@ -54,7 +56,7 @@ public class SalaryFragment extends Fragment {
     private YearMonth selectedMonth = YearMonth.now();
     private String selectedCurrency = "BYN";
     private SalaryService.SalaryBreakdown lastBreakdown;
-    private List<SalaryHistoryFragment.PaymentRecord> currentMonthPayments = new ArrayList<>();
+    private List<SalaryHistoryFragment.PaymentRecord> currentMonthPayments = new ArrayList<SalaryHistoryFragment.PaymentRecord>();
     private boolean currentMonthClosed = false;
 
     @Nullable
@@ -101,12 +103,22 @@ public class SalaryFragment extends Fragment {
             else if (id == R.id.chip_curr_rub) selectedCurrency = "RUB";
 
             settingsManager.setSelectedSalaryCurrency(selectedCurrency);
+            checkRatesFreshnessAndPrompt();
+
             if (binding.cardSalaryResult.getVisibility() == View.VISIBLE) {
                 runCalculation();
             }
         });
 
         binding.btnCalculateSalary.setOnClickListener(v -> runCalculation());
+
+        binding.btnOpenMonthTrips.setOnClickListener(v -> {
+            MonthTripsBreakdownFragment frag = MonthTripsBreakdownFragment.newInstance(
+                    selectedMonth.toString(),
+                    selectedCurrency
+            );
+            frag.show(getParentFragmentManager(), "month_trips_breakdown");
+        });
 
         binding.btnAddMonthPayment.setOnClickListener(v -> showAddMonthPaymentDialog());
 
@@ -152,6 +164,53 @@ public class SalaryFragment extends Fragment {
         });
     }
 
+    private void checkRatesFreshnessAndPrompt() {
+        if (binding == null) return;
+        String lastLabel = settingsManager.getRatesLastUpdated();
+        String lastIso = settingsManager.getRatesLastUpdatedIso();
+        String todayIso = LocalDate.now().toString();
+
+        boolean isManual = (lastLabel != null && lastLabel.startsWith("Вручную"));
+
+        String msg;
+        if (isManual) {
+            msg = "Курсы выставлены вручную" + (lastIso != null && !lastIso.isEmpty() ? " (от " + lastIso + ")" : "");
+        } else if (todayIso.equals(lastIso)) {
+            return;
+        } else if (lastIso == null || lastIso.isEmpty()) {
+            msg = "Курсы валют не обновлялись (по умолчанию)";
+        } else {
+            try {
+                long daysAgo = ChronoUnit.DAYS.between(LocalDate.parse(lastIso), LocalDate.now());
+                msg = "Курсы от " + lastIso + " (прошло " + Math.max(1, daysAgo) + " дн.)";
+            } catch (Exception e) {
+                msg = "Проверьте актуальность курсов валют";
+            }
+        }
+
+        Snackbar.make(binding.getRoot(), msg, Snackbar.LENGTH_LONG)
+                .setAction("Обновить НБРБ", v -> {
+                    Toast.makeText(requireContext(), "Загрузка курсов НБРБ...", Toast.LENGTH_SHORT).show();
+                    CurrencyService.fetchNbrbRates(settingsManager, new CurrencyService.OnRatesUpdatedListener() {
+                        @Override
+                        public void onSuccess(double eur, double usd, double rubPer100) {
+                            if (!isAdded()) return;
+                            Toast.makeText(requireContext(), "Курсы НБРБ обновлены ✓", Toast.LENGTH_SHORT).show();
+                            if (binding != null && binding.cardSalaryResult.getVisibility() == View.VISIBLE) {
+                                runCalculation();
+                            }
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            if (!isAdded()) return;
+                            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                })
+                .show();
+    }
+
     private void syncCurrencyChipUi() {
         switch (selectedCurrency) {
             case "EUR":
@@ -168,6 +227,7 @@ public class SalaryFragment extends Fragment {
                 break;
         }
     }
+
     private void updateMonthLabel() {
         binding.btnPickSalaryMonth.setText(formatMonthRu(selectedMonth));
     }
@@ -211,7 +271,7 @@ public class SalaryFragment extends Fragment {
                 currentMonthPayments = SalaryHistoryFragment.parsePayments(saved.paymentsJson);
                 currentMonthClosed = saved.isClosed;
             } else {
-                currentMonthPayments = new ArrayList<>();
+                currentMonthPayments = new ArrayList<SalaryHistoryFragment.PaymentRecord>();
                 currentMonthClosed = false;
             }
 
@@ -219,7 +279,14 @@ public class SalaryFragment extends Fragment {
             binding.tvSalaryResultTitle.setText("Ведомость за " + formatMonthRu(selectedMonth) + " (рейсов: " + lastBreakdown.tripsCount + ")");
 
             renderBreakdownCells(lastBreakdown);
-            renderTripReports(lastBreakdown);
+
+            if (lastBreakdown.tripReports.isEmpty()) {
+                binding.btnOpenMonthTrips.setVisibility(View.GONE);
+            } else {
+                binding.btnOpenMonthTrips.setVisibility(View.VISIBLE);
+                binding.btnOpenMonthTrips.setText("🚛 Расчёт по каждому рейсу (" + lastBreakdown.tripReports.size() + " шт.) →");
+            }
+
             renderMonthPaymentsAndTotals();
         } catch (IllegalStateException ex) {
             new MaterialAlertDialogBuilder(requireContext())
@@ -255,8 +322,16 @@ public class SalaryFragment extends Fragment {
 
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(8 * density);
-            bg.setColor(item.isDeduction ? Color.parseColor("#FFEBEE") : Color.parseColor("#F5F7FA"));
-            bg.setStroke((int) density, item.isDeduction ? Color.parseColor("#FFCDD2") : Color.parseColor("#E0E4E8"));
+            if (item.isDeduction) {
+                bg.setColor(Color.parseColor("#FFEBEE"));
+                bg.setStroke((int) density, Color.parseColor("#FFCDD2"));
+            } else if (item.isBonus) {
+                bg.setColor(Color.parseColor("#E8F5E9"));
+                bg.setStroke((int) density, Color.parseColor("#C8E6C9"));
+            } else {
+                bg.setColor(Color.parseColor("#F5F7FA"));
+                bg.setStroke((int) density, Color.parseColor("#E0E4E8"));
+            }
             cell.setBackground(bg);
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -295,69 +370,6 @@ public class SalaryFragment extends Fragment {
             container.addView(cell);
         }
     }
-
-    private void renderTripReports(SalaryService.SalaryBreakdown breakdown) {
-        LinearLayout container = binding.layoutSalaryTripsContainer;
-        container.removeAllViews();
-
-        if (breakdown.tripReports.isEmpty()) {
-            binding.tvSalaryTripsHeader.setVisibility(View.GONE);
-            return;
-        }
-
-        binding.tvSalaryTripsHeader.setVisibility(View.VISIBLE);
-        binding.tvSalaryTripsHeader.setText("Отчёт по каждому рейсу (" + breakdown.tripReports.size() + ") — нажмите для просмотра:");
-
-        float density = getResources().getDisplayMetrics().density;
-        int pad = (int) (10 * density);
-        int marginB = (int) (6 * density);
-
-        for (SalaryService.TripReportItem tr : breakdown.tripReports) {
-            LinearLayout card = new LinearLayout(requireContext());
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(pad, pad, pad, pad);
-
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(8 * density);
-            bg.setColor(Color.parseColor("#F0F7FF"));
-            bg.setStroke((int) density, Color.parseColor("#BBDEFB"));
-            card.setBackground(bg);
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = marginB;
-            card.setLayoutParams(lp);
-
-            TextView tvHeader = new TextView(requireContext());
-            tvHeader.setText(String.format(Locale.US, "Рейс №%s (%s) — %.2f %s  📤",
-                    tr.tripDisplayNumber, tr.periodText, tr.tripNetKopecks / 100.0, breakdown.targetCurrency));
-            tvHeader.setTextSize(14f);
-            tvHeader.setTypeface(null, Typeface.BOLD);
-            tvHeader.setTextColor(Color.parseColor("#0D47A1"));
-
-            TextView tvBody = new TextView(requireContext());
-            StringBuilder bodySb = new StringBuilder();
-            bodySb.append("Маршрут: ").append(tr.routeSummary).append("\n");
-            bodySb.append(String.format(Locale.US, "Пробег: %d км | Простой: %d дн.", tr.distance, tr.idleDays));
-            if (tr.receiptsPayKopecks > 0) {
-                bodySb.append(String.format(Locale.US, " | Чеки: +%.2f %s",
-                        tr.receiptsPayKopecks / 100.0, breakdown.targetCurrency));
-            }
-            tvBody.setText(bodySb.toString());
-            tvBody.setTextSize(12.5f);
-            tvBody.setTextColor(Color.parseColor("#424242"));
-
-            card.addView(tvHeader);
-            card.addView(tvBody);
-
-            card.setOnClickListener(v -> {
-                TripCalculationFragment frag = TripCalculationFragment.newInstance(tr.tripId, selectedCurrency);
-                frag.show(getParentFragmentManager(), "trip_calculation");
-            });
-
-            container.addView(card);
-        }
-    }
     private void showAddMonthPaymentDialog() {
         if (lastBreakdown == null) return;
 
@@ -389,11 +401,7 @@ public class SalaryFragment extends Fragment {
         catRow.addView(btnRemoveCat);
         layout.addView(catRow);
 
-        EditText etNote = new EditText(requireContext());
-        etNote.setHint("Наименование платежа (напр. Аванс на карту)");
-        layout.addView(etNote);
-
-        setupPaymentCategorySpinner(spCat, btnAddCat, btnRemoveCat, etNote);
+        setupPaymentCategorySpinner(spCat, btnAddCat, btnRemoveCat);
 
         String[] currencies = {"BYN", "EUR", "USD", "RUB"};
         LinearLayout row = new LinearLayout(requireContext());
@@ -444,8 +452,10 @@ public class SalaryFragment extends Fragment {
                         return;
                     }
                     String payCur = currencies[spCurrency.getSelectedItemPosition()];
-                    String note = etNote.getText().toString().trim();
-                    if (note.isEmpty()) note = "Платёж от бухгалтера";
+                    Object sel = spCat.getSelectedItem();
+                    String note = (sel != null && !sel.toString().trim().isEmpty())
+                            ? sel.toString().trim()
+                            : "Платёж от бухгалтера";
 
                     currentMonthPayments.add(new SalaryHistoryFragment.PaymentRecord(
                             etDate.getText().toString(),
@@ -461,33 +471,16 @@ public class SalaryFragment extends Fragment {
                 .show();
     }
 
-    private void setupPaymentCategorySpinner(Spinner spinner, Button btnAdd, Button btnRemove, EditText etTarget) {
-        List<String> items = new ArrayList<>();
-        items.add("Выберите тип платежа...");
-        items.addAll(settingsManager.getPaymentCategories());
+    private void setupPaymentCategorySpinner(Spinner spinner, Button btnAdd, Button btnRemove) {
+        List<String> items = new ArrayList<String>(settingsManager.getPaymentCategories());
+        if (items.isEmpty()) {
+            items.add("Платёж от бухгалтера");
+        }
 
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_item, items);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
-
-        final boolean[] skipFirst = {true};
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                if (skipFirst[0]) {
-                    skipFirst[0] = false;
-                    return;
-                }
-                if (pos > 0) {
-                    etTarget.setText(items.get(pos));
-                }
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
 
         btnAdd.setOnClickListener(v -> {
             EditText etNewCat = new EditText(requireContext());
@@ -504,12 +497,10 @@ public class SalaryFragment extends Fragment {
                         if (cat.isEmpty()) return;
                         settingsManager.addPaymentCategory(cat);
                         items.clear();
-                        items.add("Выберите тип платежа...");
                         items.addAll(settingsManager.getPaymentCategories());
                         adapter.notifyDataSetChanged();
                         int newIdx = items.indexOf(cat);
-                        if (newIdx > 0) spinner.setSelection(newIdx);
-                        etTarget.setText(cat);
+                        if (newIdx >= 0) spinner.setSelection(newIdx);
                     })
                     .setNegativeButton("Отмена", null)
                     .show();
@@ -528,13 +519,10 @@ public class SalaryFragment extends Fragment {
                         String toRemove = catArray[which];
                         settingsManager.removePaymentCategory(toRemove);
                         items.clear();
-                        items.add("Выберите тип платежа...");
                         items.addAll(settingsManager.getPaymentCategories());
+                        if (items.isEmpty()) items.add("Платёж от бухгалтера");
                         adapter.notifyDataSetChanged();
                         spinner.setSelection(0);
-                        if (etTarget.getText().toString().trim().equalsIgnoreCase(toRemove)) {
-                            etTarget.setText("");
-                        }
                         Toast.makeText(requireContext(), "Удалено: " + toRemove, Toast.LENGTH_SHORT).show();
                     })
                     .setNegativeButton("Отмена", null)
@@ -576,12 +564,14 @@ public class SalaryFragment extends Fragment {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = marginB;
             row.setLayoutParams(lp);
+
             TextView tvPay = new TextView(requireContext());
             tvPay.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tvPay.setText(String.format(Locale.US, "%s (%s) — %.2f %s",
                     p.note, p.date, p.amountKopecks / 100.0, p.currency));
             tvPay.setTextSize(13.5f);
             tvPay.setTextColor(Color.parseColor("#1B5E20"));
+
             MaterialButton btnRemove = new MaterialButton(requireContext(), null,
                     com.google.android.material.R.attr.materialButtonOutlinedStyle);
             btnRemove.setText("✕");
@@ -605,14 +595,16 @@ public class SalaryFragment extends Fragment {
         if (currentMonthClosed) {
             binding.tvSalaryTotal.setText("МЕСЯЦ ЗАКРЫТ ✓");
             binding.tvSalaryTotal.setTextColor(Color.parseColor("#2E7D32"));
-            binding.btnToggleCloseMonth.setText("🔓 Переоткрыть месяц");
-            binding.btnToggleCloseMonth.setTextColor(Color.parseColor("#EF6C00"));
+            binding.btnToggleCloseMonth.setText("Открыть месяц");
+            binding.btnToggleCloseMonth.setTextColor(Color.parseColor("#1565C0"));
+            binding.btnToggleCloseMonth.setStrokeColor(android.content.res.ColorStateList.valueOf(Color.parseColor("#1565C0")));
         } else {
             binding.tvSalaryTotal.setText(String.format(Locale.US,
                     "ИТОГО К ВЫПЛАТЕ: %.2f %s", remaining / 100.0, selectedCurrency));
             binding.tvSalaryTotal.setTextColor(Color.parseColor("#1565C0"));
             binding.btnToggleCloseMonth.setText("🔒 Закрыть месяц");
             binding.btnToggleCloseMonth.setTextColor(Color.parseColor("#2E7D32"));
+            binding.btnToggleCloseMonth.setStrokeColor(android.content.res.ColorStateList.valueOf(Color.parseColor("#2E7D32")));
         }
     }
     private void saveCurrentBreakdownAndPayments() {
@@ -649,18 +641,20 @@ public class SalaryFragment extends Fragment {
     private void showFormulaRulesDialog() {
         StringBuilder sb = new StringBuilder();
         sb.append("Актуальные параметры расчёта из Настроек:\n\n");
-        long kmKopecks = settingsManager.getTariffPerKmKopecks();
-        String kmCur = settingsManager.getTariffPerKmCurrency();
-        if (kmKopecks > 0) {
-            sb.append(String.format(Locale.US, "• Пробег: %.2f %s за 1 км\n", kmKopecks / 100.0, kmCur));
+        if (settingsManager.isDistanceEnabled() && settingsManager.getTariffPerKmKopecks() > 0) {
+            sb.append(String.format(Locale.US, "• Пробег: %.2f %s за 1 км\n",
+                    settingsManager.getTariffPerKmKopecks() / 100.0, settingsManager.getTariffPerKmCurrency()));
         } else {
-            sb.append("• Пробег: 0.00 (отключено)\n");
+            sb.append("• Пробег: отключено\n");
         }
-        long idleKopecks = settingsManager.getIdleRateKopecks();
-        String idleCur = settingsManager.getIdleRateCurrency();
-        int freeIdle = settingsManager.getFreeIdleDays();
-        String idleStart = (freeIdle <= 0) ? "с 1-го дня" : ("с " + (freeIdle + 1) + "-го дня, беспл.: " + freeIdle);
-        sb.append(String.format(Locale.US, "• Простой: %.2f %s / день (%s)\n", idleKopecks / 100.0, idleCur, idleStart));
+        if (settingsManager.isIdleEnabled() && settingsManager.getIdleRateKopecks() > 0) {
+            int freeIdle = settingsManager.getFreeIdleDays();
+            String idleStart = (freeIdle <= 0) ? "с 1-го дня" : ("с " + (freeIdle + 1) + "-го дня, беспл.: " + freeIdle);
+            sb.append(String.format(Locale.US, "• Простой: %.2f %s / день (%s)\n",
+                    settingsManager.getIdleRateKopecks() / 100.0, settingsManager.getIdleRateCurrency(), idleStart));
+        } else {
+            sb.append("• Простой: отключено\n");
+        }
         List<SettingsManager.CountryRate> countries = settingsManager.getAllCountryRates();
         if (!countries.isEmpty()) {
             sb.append("\n• Суточные по странам:\n");
@@ -672,24 +666,49 @@ public class SalaryFragment extends Fragment {
             sb.append("\n• Суточные по странам: не настроены\n");
         }
         List<SettingsManager.CustomFormulaRule> rules = settingsManager.getCustomFormulaRules();
-        if (!rules.isEmpty()) {
-            sb.append("\n• Дополнительные пункты формулы:\n");
-            for (SettingsManager.CustomFormulaRule rule : rules) {
-                String sign = rule.isAddition ? "+" : "−";
+        boolean hasActiveRules = false;
+        for (SettingsManager.CustomFormulaRule rule : rules) {
+            if (!rule.isEnabled || rule.value == 0) continue;
+            if (!hasActiveRules) {
+                sb.append("\n• Включённые пункты конструктора:\n");
+                hasActiveRules = true;
+            }
+            String sign = rule.isAddition ? "+" : "−";
+            if ("PERCENT".equals(rule.type)) {
+                String baseDesc = resolvePercentBaseLabel(rule.percentBase, rules);
+                sb.append(String.format(Locale.US, "   — %s: %s%.2f%% (%s)\n",
+                        rule.name, sign, rule.value, baseDesc));
+            } else {
                 String period = "PER_TRIP".equals(rule.type) ? "за каждый рейс" : "в месяц";
                 sb.append(String.format(Locale.US, "   — %s: %s%.2f %s (%s)\n",
                         rule.name, sign, rule.value, rule.currency, period));
             }
         }
-        sb.append("\n• Чеки:\n");
-        sb.append("   — Компенсируемые чеки прибавляются (+)\n");
-        sb.append("\nВсе суммы автоматически пересчитываются в выбранную валюту ведомости (").append(selectedCurrency).append(") по курсам из Настроек.");
+        sb.append("\n• Чеки и разовые операции:\n");
+        sb.append("   — Обычные чеки и доплаты прибавляются (+), штрафы вычитаются (−)\n");
+        sb.append("\nВсе суммы пересчитываются в валюту ведомости (").append(selectedCurrency).append(").");
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Актуальные правила расчёта")
                 .setMessage(sb.toString())
                 .setPositiveButton("Понятно", null)
                 .show();
     }
+
+    private String resolvePercentBaseLabel(String pBase, List<SettingsManager.CustomFormulaRule> allRules) {
+        if (pBase == null || "ALL_NO_RECEIPTS".equals(pBase)) return "от начислений без чеков";
+        if ("DISTANCE".equals(pBase)) return "от пробега";
+        if ("DAILY".equals(pBase)) return "от суточных";
+        if ("IDLE".equals(pBase)) return "от простоя";
+        if (pBase.startsWith("RULE:")) {
+            String refId = pBase.substring(5);
+            for (SettingsManager.CustomFormulaRule r : allRules) {
+                if (r.id.equals(refId)) return "от: " + r.name;
+            }
+            return "от пункта";
+        }
+        return "от начислений без чеков";
+    }
+
     @Override
     public void onDestroyView() {
         super.onDestroyView();

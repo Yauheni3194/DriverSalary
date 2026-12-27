@@ -52,6 +52,7 @@ public class BackupService {
             obj.put("date", r.date != null ? r.date : "");
             obj.put("amount", r.amount);
             obj.put("currency", r.currency != null ? r.currency : "BYN");
+            obj.put("entryType", r.entryType);
             receiptsArray.put(obj);
         }
         root.put("receipts", receiptsArray);
@@ -121,6 +122,7 @@ public class BackupService {
             r.date = obj.optString("date", "");
             r.amount = obj.optLong("amount", 0);
             r.currency = obj.optString("currency", "BYN");
+            r.entryType = obj.optInt("entryType", Receipt.TYPE_RECEIPT);
             parsedReceipts.add(r);
         }
 

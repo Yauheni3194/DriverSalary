@@ -12,8 +12,8 @@ android {
         applicationId = "by.kovalevskiy.driversalary"
         minSdk = 33
         targetSdk = 37
-        versionCode = 8
-        versionName = "2.1.3"
+        versionCode = 14
+        versionName = "2.2.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

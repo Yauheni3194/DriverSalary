@@ -19,6 +19,7 @@ import androidx.fragment.app.DialogFragment;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -160,8 +161,16 @@ public class TripCalculationFragment extends DialogFragment {
 
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(8 * density);
-            bg.setColor(item.isDeduction ? Color.parseColor("#FFEBEE") : Color.parseColor("#F5F7FA"));
-            bg.setStroke((int) density, item.isDeduction ? Color.parseColor("#FFCDD2") : Color.parseColor("#E0E4E8"));
+            if (item.isDeduction) {
+                bg.setColor(Color.parseColor("#FFEBEE"));
+                bg.setStroke((int) density, Color.parseColor("#FFCDD2"));
+            } else if (item.isBonus) {
+                bg.setColor(Color.parseColor("#E8F5E9"));
+                bg.setStroke((int) density, Color.parseColor("#C8E6C9"));
+            } else {
+                bg.setColor(Color.parseColor("#F5F7FA"));
+                bg.setStroke((int) density, Color.parseColor("#E0E4E8"));
+            }
             cell.setBackground(bg);
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -207,7 +216,13 @@ public class TripCalculationFragment extends DialogFragment {
     }
 
     private void showTripReceiptsListDialog() {
-        List<Receipt> list = dao.getReceiptsByTripId(trip.id);
+        List<Receipt> all = dao.getReceiptsByTripId(trip.id);
+        List<Receipt> list = new ArrayList<Receipt>();
+        for (Receipt r : all) {
+            if (r.entryType == Receipt.TYPE_RECEIPT) {
+                list.add(r);
+            }
+        }
         if (list.isEmpty()) {
             Toast.makeText(requireContext(), "Чеков по этому рейсу нет", Toast.LENGTH_SHORT).show();
             return;

@@ -41,17 +41,23 @@ public class SalaryService {
         public final long amountKopecks;
         public final boolean isDeduction;
         public final boolean isReceiptsItem;
+        public final boolean isBonus;
 
         public BreakdownItem(String title, String subtitle, long amountKopecks, boolean isDeduction) {
-            this(title, subtitle, amountKopecks, isDeduction, false);
+            this(title, subtitle, amountKopecks, isDeduction, false, false);
         }
 
         public BreakdownItem(String title, String subtitle, long amountKopecks, boolean isDeduction, boolean isReceiptsItem) {
+            this(title, subtitle, amountKopecks, isDeduction, isReceiptsItem, false);
+        }
+
+        public BreakdownItem(String title, String subtitle, long amountKopecks, boolean isDeduction, boolean isReceiptsItem, boolean isBonus) {
             this.title = title;
             this.subtitle = subtitle;
             this.amountKopecks = amountKopecks;
             this.isDeduction = isDeduction;
             this.isReceiptsItem = isReceiptsItem;
+            this.isBonus = isBonus;
         }
     }
 
@@ -193,15 +199,18 @@ public class SalaryService {
         res.tripsCount = trips.size();
 
         int freeIdleDays = settings.getFreeIdleDays();
-        long tariffKmKopecks = settings.getTariffPerKmKopecks();
+        long tariffKmKopecks = settings.isDistanceEnabled() ? settings.getTariffPerKmKopecks() : 0L;
         String tariffKmCur = settings.getTariffPerKmCurrency();
 
-        long idleRateKopecks = settings.getIdleRateKopecks();
+        long idleRateKopecks = settings.isIdleEnabled() ? settings.getIdleRateKopecks() : 0L;
         String idleRateCur = settings.getIdleRateCurrency();
 
-        Map<String, Integer> countryDaysMap = new LinkedHashMap<>();
+        Map<String, Integer> countryDaysMap = new LinkedHashMap<String, Integer>();
+        Map<Long, String> tripNumberMap = new LinkedHashMap<Long, String>();
 
         for (Trip t : trips) {
+            tripNumberMap.put(t.id, t.getDisplayNumber());
+
             int dist = t.isCompleted ? t.distance : Math.max(0, t.endOdometer - t.startOdometer);
             res.totalDistance += dist;
 
@@ -239,10 +248,18 @@ public class SalaryService {
                     : 0L;
 
             long tripReceiptsTarget = 0L;
+            long tripExtraOpsNetTarget = 0L;
             for (Receipt r : receipts) {
                 if (r.tripId == t.id) {
                     String rCur = (r.currency == null || r.currency.isEmpty()) ? "BYN" : r.currency;
-                    tripReceiptsTarget += settings.convertKopecks(r.amount, rCur, cur);
+                    long conv = settings.convertKopecks(r.amount, rCur, cur);
+                    if (r.entryType == Receipt.TYPE_BONUS) {
+                        tripExtraOpsNetTarget += conv;
+                    } else if (r.entryType == Receipt.TYPE_DEDUCTION) {
+                        tripExtraOpsNetTarget -= conv;
+                    } else {
+                        tripReceiptsTarget += conv;
+                    }
                 }
             }
 
@@ -258,11 +275,12 @@ public class SalaryService {
             tr.dailyPayKopecks = tripDailyTarget;
             tr.idlePayKopecks = tripIdleTarget;
             tr.receiptsPayKopecks = tripReceiptsTarget;
-            tr.tripNetKopecks = tripDistTarget + tripDailyTarget + tripIdleTarget + tripReceiptsTarget;
+            tr.tripNetKopecks = tripDistTarget + tripDailyTarget + tripIdleTarget + tripReceiptsTarget + tripExtraOpsNetTarget;
             res.tripReports.add(tr);
         }
         long runningTotalTarget = 0L;
-// 1. Пробег
+
+        // 1. Пробег
         if (tariffKmKopecks > 0) {
             long distPayNative = res.totalDistance * tariffKmKopecks;
             res.distancePayKopecks = settings.convertKopecks(distPayNative, tariffKmCur, cur);
@@ -270,7 +288,8 @@ public class SalaryService {
             String sub = String.format(Locale.US, "%d км × %.2f %s", res.totalDistance, tariffKmKopecks / 100.0, tariffKmCur);
             res.items.add(new BreakdownItem("Оплата за пробег", sub, res.distancePayKopecks, false));
         }
-// 2. Суточные по странам
+
+        // 2. Суточные по странам
         long totalDailyTarget = 0L;
         for (Map.Entry<String, Integer> entry : countryDaysMap.entrySet()) {
             String[] parts = entry.getKey().split("\\|");
@@ -286,7 +305,8 @@ public class SalaryService {
         }
         res.dailyPayKopecks = totalDailyTarget;
         runningTotalTarget += totalDailyTarget;
-// 3. Простой
+
+        // 3. Простой
         if (res.paidIdleDays > 0 && idleRateKopecks > 0) {
             long idlePayNative = res.paidIdleDays * idleRateKopecks;
             res.idlePayKopecks = settings.convertKopecks(idlePayNative, idleRateCur, cur);
@@ -294,9 +314,16 @@ public class SalaryService {
             String sub = String.format(Locale.US, "%d опл. дн. × %.2f %s", res.paidIdleDays, idleRateKopecks / 100.0, idleRateCur);
             res.items.add(new BreakdownItem("Оплата простоя", sub, res.idlePayKopecks, false));
         }
-// 4. Дополнительные пункты формулы (оклады, премии, удержания)
-        for (SettingsManager.CustomFormulaRule rule : settings.getCustomFormulaRules()) {
-            if (rule.value == 0) continue;
+
+        // 4A. Включённые фиксированные и рейсовые пункты конструктора
+        List<SettingsManager.CustomFormulaRule> allRules = settings.getCustomFormulaRules();
+        Map<String, Long> ruleSignedKopecksMap = new LinkedHashMap<String, Long>();
+        Map<String, String> ruleNameMap = new LinkedHashMap<String, String>();
+
+        for (SettingsManager.CustomFormulaRule rule : allRules) {
+            ruleNameMap.put(rule.id, rule.name);
+            if (!rule.isEnabled || rule.value == 0 || "PERCENT".equals(rule.type)) continue;
+
             long ruleNativeKopecks = 0L;
             String sub;
             if ("PER_TRIP".equals(rule.type)) {
@@ -310,31 +337,112 @@ public class SalaryService {
             } else {
                 continue;
             }
+
             long convertedRule = settings.convertKopecks(ruleNativeKopecks, rule.currency, cur);
             if (rule.isAddition) {
                 runningTotalTarget += convertedRule;
+                ruleSignedKopecksMap.put(rule.id, convertedRule);
                 res.items.add(new BreakdownItem(rule.name, sub, convertedRule, false));
             } else {
                 runningTotalTarget -= convertedRule;
+                ruleSignedKopecksMap.put(rule.id, -convertedRule);
                 res.items.add(new BreakdownItem(rule.name, sub, convertedRule, true));
             }
         }
-// 5. Чеки к компенсации
+
+        // 4B. Включённые процентные пункты от выбранной базы (до чеков)
+        long totalEarningsBeforePercent = runningTotalTarget;
+        for (SettingsManager.CustomFormulaRule rule : allRules) {
+            if (!rule.isEnabled || rule.value == 0 || !"PERCENT".equals(rule.type)) continue;
+
+            long baseAmountKopecks = 0L;
+            String baseLabel;
+            String pBase = (rule.percentBase == null) ? "ALL_NO_RECEIPTS" : rule.percentBase;
+
+            if ("DISTANCE".equals(pBase)) {
+                baseAmountKopecks = res.distancePayKopecks;
+                baseLabel = "от пробега";
+            } else if ("DAILY".equals(pBase)) {
+                baseAmountKopecks = res.dailyPayKopecks;
+                baseLabel = "от суточных";
+            } else if ("IDLE".equals(pBase)) {
+                baseAmountKopecks = res.idlePayKopecks;
+                baseLabel = "от простоя";
+            } else if (pBase.startsWith("RULE:")) {
+                String refId = pBase.substring(5);
+                baseAmountKopecks = Math.max(0L, ruleSignedKopecksMap.getOrDefault(refId, 0L));
+                String refName = ruleNameMap.getOrDefault(refId, "пункта");
+                baseLabel = "от: " + refName;
+            } else {
+                baseAmountKopecks = Math.max(0L, totalEarningsBeforePercent);
+                baseLabel = "от начислений без чеков";
+            }
+
+            if (baseAmountKopecks <= 0L) continue;
+
+            long percentAmount = Math.round(baseAmountKopecks * (rule.value / 100.0));
+            if (percentAmount <= 0L) continue;
+
+            String sub = String.format(Locale.US, "%.2f%% %s (база %.2f %s)",
+                    rule.value, baseLabel, baseAmountKopecks / 100.0, cur);
+
+            if (rule.isAddition) {
+                runningTotalTarget += percentAmount;
+                res.items.add(new BreakdownItem(rule.name, sub, percentAmount, false));
+            } else {
+                runningTotalTarget -= percentAmount;
+                res.items.add(new BreakdownItem(rule.name, sub, percentAmount, true));
+            }
+        }
+        // 5. Обычные чеки к компенсации + разовые доплаты и удержания по рейсам
         long totalReceiptsTarget = 0L;
+        int regularReceiptsCount = 0;
+        List<Receipt> singleOperations = new ArrayList<Receipt>();
+
         for (Receipt r : receipts) {
-            String rCur = (r.currency == null || r.currency.isEmpty()) ? "BYN" : r.currency;
-            totalReceiptsTarget += settings.convertKopecks(r.amount, rCur, cur);
+            if (r.entryType == Receipt.TYPE_BONUS || r.entryType == Receipt.TYPE_DEDUCTION) {
+                singleOperations.add(r);
+            } else {
+                regularReceiptsCount++;
+                String rCur = (r.currency == null || r.currency.isEmpty()) ? "BYN" : r.currency;
+                totalReceiptsTarget += settings.convertKopecks(r.amount, rCur, cur);
+            }
         }
+
         res.receiptsPayKopecks = totalReceiptsTarget;
-        if (receipts.size() > 0 || totalReceiptsTarget > 0) {
+        if (regularReceiptsCount > 0 || totalReceiptsTarget > 0) {
             runningTotalTarget += totalReceiptsTarget;
-            res.items.add(new BreakdownItem("Компенсация чеков", receipts.size() + " шт.", totalReceiptsTarget, false, true));
+            res.items.add(new BreakdownItem("Компенсация чеков", regularReceiptsCount + " шт.", totalReceiptsTarget, false, true));
         }
+
+        for (Receipt op : singleOperations) {
+            String rCur = (op.currency == null || op.currency.isEmpty()) ? "BYN" : op.currency;
+            long convertedOp = settings.convertKopecks(op.amount, rCur, cur);
+            boolean isDeduction = (op.entryType == Receipt.TYPE_DEDUCTION);
+
+            String tripTag = "";
+            if (isMonthlyCalc && op.tripId > 0) {
+                String tNum = tripNumberMap.get(op.tripId);
+                tripTag = "Рейс №" + (tNum != null ? tNum : op.tripId) + ", ";
+            }
+            String sub = String.format(Locale.US, "%s%s (%.2f %s)",
+                    tripTag, op.date, op.amount / 100.0, rCur);
+
+            if (isDeduction) {
+                runningTotalTarget -= convertedOp;
+                res.items.add(new BreakdownItem(op.itemName, sub, convertedOp, true, false, false));
+            } else {
+                runningTotalTarget += convertedOp;
+                res.items.add(new BreakdownItem(op.itemName, sub, convertedOp, false, false, true));
+            }
+        }
+
         res.totalKopecks = runningTotalTarget;
         res.detailsText = buildPlainDetailsSummary(res);
         return res;
     }
-    public static String buildPlainDetailsSummary(SalaryBreakdown res) {
+
+        public static String buildPlainDetailsSummary(SalaryBreakdown res) {
         StringBuilder sb = new StringBuilder();
         for (BreakdownItem item : res.items) {
             String sign = item.isDeduction ? "-" : "+";

@@ -184,22 +184,17 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
 
-                <!-- Детализация по каждому рейсу месяца (кликабельно!) -->
-                <TextView
-                    android:id="@+id/tv_salary_trips_header"
+                <!-- Кнопка перехода к расчёту по каждому рейсу месяца -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_open_month_trips"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:layout_marginBottom="6dp"
-                    android:text="Рейсы месяца (нажмите на рейс для отчёта):"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:id="@+id/layout_salary_trips_container"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
+                    android:text="🚛 Расчёт по каждому рейсу (0) →"
+                    android:textColor="#0D47A1"
+                    android:visibility="gone"
+                    app:backgroundTint="#E3F2FD" />
 
                 <View
                     android:layout_width="match_parent"
@@ -260,7 +255,8 @@
                     android:layout_height="wrap_content"
                     android:text="Начислено за месяц: 0.00 BYN"
                     android:textColor="#424242"
-                    android:textSize="14sp" />
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tv_salary_paid_sub"
@@ -269,7 +265,8 @@
                     android:layout_marginTop="2dp"
                     android:text="Выплачено бухгалтером: −0.00 BYN"
                     android:textColor="#2E7D32"
-                    android:textSize="14sp" />
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tv_salary_total"
@@ -320,7 +317,6 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_open_salary_history"
-            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="24dp"

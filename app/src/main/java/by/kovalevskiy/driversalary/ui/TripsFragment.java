@@ -10,7 +10,6 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -43,6 +42,8 @@ import by.kovalevskiy.driversalary.data.entity.Trip;
 import by.kovalevskiy.driversalary.databinding.FragmentTripsBinding;
 import by.kovalevskiy.driversalary.service.SalaryService;
 import by.kovalevskiy.driversalary.service.SettingsManager;
+
+import com.google.android.material.chip.ChipGroup;
 
 public class TripsFragment extends Fragment {
 
@@ -643,48 +644,77 @@ public class TripsFragment extends Fragment {
         );
         fragment.show(getParentFragmentManager(), "trip_calculation");
     }
-
     private void showAddReceiptForTripDialog(long tripId, Runnable onSavedCallback) {
         View rView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_add_receipt, null);
+        ChipGroup chipGroupType = rView.findViewById(R.id.chip_group_entry_type);
         Spinner spinnerCategory = rView.findViewById(R.id.spinner_receipt_category);
         Button btnAddCategory = rView.findViewById(R.id.btn_add_receipt_category);
         Button btnRemoveCategory = rView.findViewById(R.id.btn_remove_receipt_category);
-        EditText etItemName = rView.findViewById(R.id.et_item_name);
+        EditText etComment = rView.findViewById(R.id.et_receipt_comment);
+        TextInputLayout tilDate = rView.findViewById(R.id.til_receipt_date);
+        TextInputLayout tilAmount = rView.findViewById(R.id.til_receipt_amount);
         EditText etDate = rView.findViewById(R.id.et_receipt_date);
         EditText etAmount = rView.findViewById(R.id.et_receipt_amount);
         Spinner spinnerCurrency = rView.findViewById(R.id.spinner_receipt_currency);
         TextView tvTripInfo = rView.findViewById(R.id.tv_receipt_trip_info);
-        setupReceiptCategorySpinner(spinnerCategory, btnAddCategory, btnRemoveCategory, etItemName, "");
+
+        final int[] selectedEntryType = {Receipt.TYPE_RECEIPT};
+        chipGroupType.check(R.id.chip_type_receipt);
+
+        Runnable applyTypeUi = () -> {
+            boolean isOp = (selectedEntryType[0] == Receipt.TYPE_BONUS || selectedEntryType[0] == Receipt.TYPE_DEDUCTION);
+            tilDate.setHint(isOp ? "Дата операции *" : "Дата чека *");
+            tilAmount.setHint(isOp ? "Сумма *" : "Сумма по чеку *");
+            setupEntryCategorySpinnerInTrip(spinnerCategory, btnAddCategory, btnRemoveCategory, isOp);
+        };
+        applyTypeUi.run();
+
+        chipGroupType.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (checkedIds.isEmpty()) return;
+            int id = checkedIds.get(0);
+            if (id == R.id.chip_type_bonus) selectedEntryType[0] = Receipt.TYPE_BONUS;
+            else if (id == R.id.chip_type_deduction) selectedEntryType[0] = Receipt.TYPE_DEDUCTION;
+            else selectedEntryType[0] = Receipt.TYPE_RECEIPT;
+            applyTypeUi.run();
+        });
+
         setupCurrencySpinner(spinnerCurrency, "BYN");
         tvTripInfo.setText("Привязка: к рейсу №" + tripId);
         etDate.setOnClickListener(v -> {
             etDate.setError(null);
             pickDate(etDate);
         });
+
         AlertDialog rDialog = new AlertDialog.Builder(requireContext())
-                .setTitle("Новый чек к рейсу №" + tripId)
+                .setTitle("Новая запись к рейсу №" + tripId)
                 .setView(rView)
-                .setPositiveButton("Сохранить чек", null)
+                .setPositiveButton("Сохранить", null)
                 .setNegativeButton("Отмена", null)
                 .create();
         rDialog.show();
+
         rDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String name = etItemName.getText().toString().trim();
-            String dateStr = etDate.getText().toString().trim();
-            if (name.isEmpty()) {
-                etItemName.setError("Введите название");
+            Object selCat = spinnerCategory.getSelectedItem();
+            String categoryName = (selCat != null) ? selCat.toString().trim() : "";
+            if (categoryName.isEmpty()) {
+                Toast.makeText(requireContext(), "Выберите категорию", Toast.LENGTH_SHORT).show();
                 return;
             }
+            String comment = etComment.getText().toString().trim();
+            String finalName = comment.isEmpty() ? categoryName : (categoryName + " (" + comment + ")");
+
+            String dateStr = etDate.getText().toString().trim();
             if (dateStr.isEmpty()) {
                 etDate.setError("Выберите дату");
                 return;
             }
+
             Trip targetTrip = db.appDao().getTripById(tripId);
             if (targetTrip != null) {
                 LocalDate receiptDate = LocalDate.parse(dateStr);
                 LocalDate tripStart = LocalDate.parse(targetTrip.startDate);
                 if (receiptDate.isBefore(tripStart)) {
-                    String msg = "Дата чека раньше старта рейса (" + targetTrip.startDate + ")";
+                    String msg = "Дата раньше старта рейса (" + targetTrip.startDate + ")";
                     etDate.setError(msg);
                     Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show();
                     return;
@@ -692,13 +722,14 @@ public class TripsFragment extends Fragment {
                 if (targetTrip.isCompleted && targetTrip.endDate != null && !targetTrip.endDate.isEmpty()) {
                     LocalDate tripEnd = LocalDate.parse(targetTrip.endDate);
                     if (receiptDate.isAfter(tripEnd)) {
-                        String msg = "Дата чека должна быть в рамках рейса (" + targetTrip.startDate + " — " + targetTrip.endDate + ")";
+                        String msg = "Дата должна быть в рамках рейса (" + targetTrip.startDate + " — " + targetTrip.endDate + ")";
                         etDate.setError(msg);
                         Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show();
                         return;
                     }
                 }
             }
+
             long amountKopecks;
             try {
                 double amountRub = Double.parseDouble(etAmount.getText().toString().trim().replace(",", "."));
@@ -711,79 +742,58 @@ public class TripsFragment extends Fragment {
                 etAmount.setError("Введите корректную сумму");
                 return;
             }
+
             Receipt receipt = new Receipt();
             receipt.tripId = tripId;
-            receipt.itemName = name;
+            receipt.itemName = finalName;
             receipt.date = dateStr;
             receipt.amount = amountKopecks;
             receipt.currency = CURRENCIES.get(spinnerCurrency.getSelectedItemPosition());
+            receipt.entryType = selectedEntryType[0];
             db.appDao().insertReceipt(receipt);
-            Toast.makeText(requireContext(), "Чек добавлен к рейсу!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireContext(), "Запись добавлена к рейсу!", Toast.LENGTH_SHORT).show();
             onSavedCallback.run();
             rDialog.dismiss();
         });
     }
-    private void setupReceiptCategorySpinner(Spinner spinner, Button btnAdd, Button btnRemove, EditText etTarget, String initialName) {
-        List<String> items = new ArrayList<>();
-        items.add("Выберите категорию из списка...");
-        items.addAll(settings.getReceiptCategories());
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(requireContext(),
+
+    private void setupEntryCategorySpinnerInTrip(Spinner spinner, Button btnAdd, Button btnRemove, boolean isOperation) {
+        List<String> items = new ArrayList<String>(isOperation ? settings.getOperationCategories() : settings.getReceiptCategories());
+        if (items.isEmpty()) {
+            items.add(isOperation ? "Разовая операция" : "Чек");
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_item, items);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
-        if (initialName != null && !initialName.isEmpty()) {
-            for (int i = 1; i < items.size(); i++) {
-                if (items.get(i).equalsIgnoreCase(initialName)) {
-                    spinner.setSelection(i);
-                    break;
-                }
-            }
-        }
-        final boolean[] skipFirst = {true};
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                if (skipFirst[0]) {
-                    skipFirst[0] = false;
-                    return;
-                }
-                if (pos > 0) {
-                    etTarget.setText(items.get(pos));
-                    etTarget.setError(null);
-                }
-            }
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
+
         btnAdd.setOnClickListener(v -> {
             EditText etNewCat = new EditText(requireContext());
-            etNewCat.setHint("Название категории (напр. Страховка)");
+            etNewCat.setHint(isOperation ? "Название операции (напр. Премия)" : "Название категории (напр. Страховка)");
             LinearLayout box = new LinearLayout(requireContext());
             box.setPadding(48, 24, 48, 8);
             box.addView(etNewCat, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             new AlertDialog.Builder(requireContext())
-                    .setTitle("Новая категория чека")
+                    .setTitle(isOperation ? "Новая категория операции" : "Новая категория чека")
                     .setView(box)
                     .setPositiveButton("Добавить", (d, w) -> {
                         String cat = etNewCat.getText().toString().trim();
                         if (cat.isEmpty()) return;
-                        settings.addReceiptCategory(cat);
+                        if (isOperation) settings.addOperationCategory(cat);
+                        else settings.addReceiptCategory(cat);
                         items.clear();
-                        items.add("Выберите категорию из списка...");
-                        items.addAll(settings.getReceiptCategories());
+                        items.addAll(isOperation ? settings.getOperationCategories() : settings.getReceiptCategories());
                         adapter.notifyDataSetChanged();
                         int newIdx = items.indexOf(cat);
-                        if (newIdx > 0) spinner.setSelection(newIdx);
-                        etTarget.setText(cat);
-                        etTarget.setError(null);
+                        if (newIdx >= 0) spinner.setSelection(newIdx);
                     })
                     .setNegativeButton("Отмена", null)
                     .show();
         });
+
         btnRemove.setOnClickListener(v -> {
-            List<String> currentCats = settings.getReceiptCategories();
+            List<String> currentCats = isOperation ? settings.getOperationCategories() : settings.getReceiptCategories();
             if (currentCats.isEmpty()) {
                 Toast.makeText(requireContext(), "Список категорий пуст", Toast.LENGTH_SHORT).show();
                 return;
@@ -793,21 +803,20 @@ public class TripsFragment extends Fragment {
                     .setTitle("Удалить категорию")
                     .setItems(catArray, (d, which) -> {
                         String toRemove = catArray[which];
-                        settings.removeReceiptCategory(toRemove);
+                        if (isOperation) settings.removeOperationCategory(toRemove);
+                        else settings.removeReceiptCategory(toRemove);
                         items.clear();
-                        items.add("Выберите категорию из списка...");
-                        items.addAll(settings.getReceiptCategories());
+                        items.addAll(isOperation ? settings.getOperationCategories() : settings.getReceiptCategories());
+                        if (items.isEmpty()) items.add(isOperation ? "Разовая операция" : "Чек");
                         adapter.notifyDataSetChanged();
                         spinner.setSelection(0);
-                        if (etTarget.getText().toString().trim().equalsIgnoreCase(toRemove)) {
-                            etTarget.setText("");
-                        }
                         Toast.makeText(requireContext(), "Удалено: " + toRemove, Toast.LENGTH_SHORT).show();
                     })
                     .setNegativeButton("Отмена", null)
                     .show();
         });
     }
+
     private void updateTripReceiptsText(long tripId, TextView tvTarget) {
         List<Receipt> receipts = db.appDao().getReceiptsByTripId(tripId);
         if (receipts.isEmpty()) {
