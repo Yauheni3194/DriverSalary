@@ -15,7 +15,7 @@ public class LicenseManager {
     private static final String KEY_MAX_TIME_SEEN = "max_time_seen";
 
     // ПОКОЛЕНИЕ ВЕРСИИ:
-    // Сейчас = 1. Когда в будущем будет крупное платное обновление (v2.0),
+    // Сейчас = 1. Когда в будущем будет крупное платное обновление (v3.0),
     // просто поменять эту цифру на 2 — у всех заново пойдут 45 дней теста.
     public static final int CURRENT_GENERATION = 1;
 
