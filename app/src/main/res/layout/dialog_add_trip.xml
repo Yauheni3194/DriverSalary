@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView
-
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    xmlns:android="http://schemas.android.com/apk/res/android">
+    android:layout_height="wrap_content">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -15,10 +15,10 @@
             android:id="@+id/tv_dialog_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
             android:text="Для старта рейса укажите дату выезда и начальный одометр."
-            android:textSize="13sp"
             android:textColor="#616161"
-            android:layout_marginBottom="10dp" />
+            android:textSize="13sp" />
 
         <com.google.android.material.textfield.TextInputLayout
             android:layout_width="match_parent"
@@ -71,49 +71,67 @@
                 android:inputType="number" />
         </com.google.android.material.textfield.TextInputLayout>
 
-        <com.google.android.material.textfield.TextInputLayout
+        <!-- Единый контейнер этапов маршрута по странам -->
+        <LinearLayout
+            android:id="@+id/container_route_countries"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Дней в России (РФ)">
+            android:layout_marginTop="6dp"
+            android:orientation="vertical" />
 
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/et_russia_days"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="number"
-                android:text="0" />
-        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_add_route_country"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="+ Добавить страну в маршрут"
+            android:textSize="13sp" />
 
+        <!-- Простой -->
         <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/til_idle_days"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Количество дней простоя">
+            android:layout_marginTop="10dp"
+            android:hint="Дней простоя — 0">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/et_idle_days"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:inputType="number"
-                android:text="0" />
+                android:inputType="number" />
         </com.google.android.material.textfield.TextInputLayout>
+
+        <!-- Кнопка расчёта зарплаты за этот конкретный рейс -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_calc_single_trip"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="💰 Расчёт за этот рейс"
+            android:textColor="#1565C0"
+            android:visibility="gone"
+            app:strokeColor="#1565C0" />
 
         <Button
             android:id="@+id/btn_add_receipt_in_trip"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:text="+ Добавить чек к рейсу"
-            android:layout_marginTop="16dp"
             android:visibility="gone" />
 
         <TextView
             android:id="@+id/tv_trip_receipts"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:text="Чеки по рейсу: пока нет"
             android:textSize="14sp"
-            android:layout_marginTop="8dp"
             android:visibility="gone" />
 
     </LinearLayout>

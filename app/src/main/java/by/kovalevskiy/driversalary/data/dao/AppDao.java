@@ -25,15 +25,12 @@ public interface AppDao {
     @Delete
     void deleteTrip(Trip trip);
 
-    // Получить текущий активный рейс ("В пути"), если он есть
     @Query("SELECT * FROM trips WHERE isCompleted = 0 LIMIT 1")
     Trip getActiveTrip();
 
-    // Завершённые рейсы за конкретный месяц (по дате окончания)
     @Query("SELECT * FROM trips WHERE isCompleted = 1 AND endDate LIKE :yearMonth || '%' ORDER BY endDate DESC, id DESC")
     List<Trip> getCompletedTripsByMonth(String yearMonth);
 
-    // Все завершённые рейсы
     @Query("SELECT * FROM trips WHERE isCompleted = 1 ORDER BY endDate DESC, id DESC")
     List<Trip> getAllCompletedTrips();
 
@@ -79,10 +76,12 @@ public interface AppDao {
     void deleteAllReceipts();
 
 
-
     // --- Зарплата ---
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void saveSalary(Salary salary);
+
+    @Update
+    void updateSalary(Salary salary);
 
     @Delete
     void deleteSalary(Salary salary);
@@ -95,5 +94,4 @@ public interface AppDao {
 
     @Query("DELETE FROM salaries")
     void deleteAllSalaries();
-
 }

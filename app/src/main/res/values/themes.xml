@@ -1,4 +1,4 @@
-<resources xmlns:tools="http://android.com">
+<resources>
     <style name="Base.Theme.DriverSalary" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#1565C0</item>
         <item name="colorOnPrimary">#FFFFFF</item>
@@ -9,6 +9,18 @@
         <item name="colorOnSecondary">#FFFFFF</item>
         <item name="colorSecondaryContainer">#BBDEFB</item>
         <item name="colorOnSecondaryContainer">#0D47A1</item>
+
+        <!-- Чисто белые карточки без фиолетового оттенка Material 3 -->
+        <item name="android:colorBackground">#F8F9FA</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#FFFFFF</item>
+        <item name="colorSurfaceContainerHighest">#FFFFFF</item>
+        <item name="colorSurfaceVariant">#F5F5F5</item>
+        <item name="colorOutline">#E0E0E0</item>
+        <item name="colorOutlineVariant">#EEEEEE</item>
     </style>
 
     <style name="Theme.DriverSalary" parent="Base.Theme.DriverSalary" />

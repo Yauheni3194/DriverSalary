@@ -3,6 +3,7 @@ package by.kovalevskiy.driversalary.service;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import by.kovalevskiy.driversalary.data.dao.AppDao;
@@ -13,20 +14,19 @@ import by.kovalevskiy.driversalary.data.entity.Trip;
 public class BackupService {
 
     private final AppDao dao;
+    private final SettingsManager settings;
 
-    public BackupService(AppDao dao) {
+    public BackupService(AppDao dao, SettingsManager settings) {
         this.dao = dao;
+        this.settings = settings;
     }
 
-    // Собирает всю базу данных (рейсы, чеки, зарплаты) в единый JSON-текст
     public String exportToJson() throws Exception {
         JSONObject root = new JSONObject();
-        root.put("version", 1);
+        root.put("version", 2);
 
-        // 1. Рейсы
         JSONArray tripsArray = new JSONArray();
-        List<Trip> trips = dao.getAllTrips();
-        for (Trip t : trips) {
+        for (Trip t : dao.getAllTrips()) {
             JSONObject obj = new JSONObject();
             obj.put("id", t.id);
             obj.put("startDate", t.startDate != null ? t.startDate : "");
@@ -37,28 +37,26 @@ public class BackupService {
             obj.put("russiaDays", t.russiaDays);
             obj.put("idleDays", t.idleDays);
             obj.put("isCompleted", t.isCompleted);
+            obj.put("countriesJson", t.countriesJson != null ? t.countriesJson : "");
             tripsArray.put(obj);
         }
         root.put("trips", tripsArray);
 
-        // 2. Чеки
         JSONArray receiptsArray = new JSONArray();
-        List<Receipt> receipts = dao.getAllReceipts();
-        for (Receipt r : receipts) {
+        for (Receipt r : dao.getAllReceipts()) {
             JSONObject obj = new JSONObject();
             obj.put("id", r.id);
             obj.put("tripId", r.tripId);
             obj.put("itemName", r.itemName != null ? r.itemName : "");
             obj.put("date", r.date != null ? r.date : "");
             obj.put("amount", r.amount);
+            obj.put("currency", r.currency != null ? r.currency : "BYN");
             receiptsArray.put(obj);
         }
         root.put("receipts", receiptsArray);
 
-        // 3. Зарплаты
         JSONArray salariesArray = new JSONArray();
-        List<Salary> salaries = dao.getAllSalaries();
-        for (Salary s : salaries) {
+        for (Salary s : dao.getAllSalaries()) {
             JSONObject obj = new JSONObject();
             obj.put("month", s.month);
             obj.put("tripsCount", s.tripsCount);
@@ -72,14 +70,21 @@ public class BackupService {
             obj.put("idlePayKopecks", s.idlePayKopecks);
             obj.put("receiptsPayKopecks", s.receiptsPayKopecks);
             obj.put("totalAmount", s.totalAmount);
+            obj.put("currency", s.currency != null ? s.currency : "BYN");
+            obj.put("detailsText", s.detailsText != null ? s.detailsText : "");
+            obj.put("paymentsJson", s.paymentsJson != null ? s.paymentsJson : "[]");
+            obj.put("isClosed", s.isClosed);
             salariesArray.put(obj);
         }
         root.put("salaries", salariesArray);
 
+        if (settings != null) {
+            root.put("settings", settings.exportSettingsToJson());
+        }
+
         return root.toString(2);
     }
 
-    // Восстанавливает все данные из JSON-файла (возвращает статистику восстановленных записей)
     public String importFromJson(String jsonText) throws Exception {
         JSONObject root = new JSONObject(jsonText);
 
@@ -87,11 +92,7 @@ public class BackupService {
         JSONArray receiptsArray = root.getJSONArray("receipts");
         JSONArray salariesArray = root.getJSONArray("salaries");
 
-        // Очищаем текущие таблицы перед восстановлением (сначала чеки, потом рейсы)
-        dao.deleteAllReceipts();
-        dao.deleteAllTrips();
-        dao.deleteAllSalaries();
-
+        List<Trip> parsedTrips = new ArrayList<>();
         for (int i = 0; i < tripsArray.length(); i++) {
             JSONObject obj = tripsArray.getJSONObject(i);
             Trip t = new Trip();
@@ -104,9 +105,11 @@ public class BackupService {
             t.russiaDays = obj.optInt("russiaDays", 0);
             t.idleDays = obj.optInt("idleDays", 0);
             t.isCompleted = obj.optBoolean("isCompleted", false);
-            dao.insertTripWithId(t);
+            t.countriesJson = obj.optString("countriesJson", "");
+            parsedTrips.add(t);
         }
 
+        List<Receipt> parsedReceipts = new ArrayList<>();
         for (int i = 0; i < receiptsArray.length(); i++) {
             JSONObject obj = receiptsArray.getJSONObject(i);
             Receipt r = new Receipt();
@@ -115,9 +118,11 @@ public class BackupService {
             r.itemName = obj.optString("itemName", "");
             r.date = obj.optString("date", "");
             r.amount = obj.optLong("amount", 0);
-            dao.insertReceiptWithId(r);
+            r.currency = obj.optString("currency", "BYN");
+            parsedReceipts.add(r);
         }
 
+        List<Salary> parsedSalaries = new ArrayList<>();
         for (int i = 0; i < salariesArray.length(); i++) {
             JSONObject obj = salariesArray.getJSONObject(i);
             Salary s = new Salary();
@@ -133,11 +138,96 @@ public class BackupService {
             s.idlePayKopecks = obj.optLong("idlePayKopecks", 0);
             s.receiptsPayKopecks = obj.optLong("receiptsPayKopecks", 0);
             s.totalAmount = obj.optLong("totalAmount", 0);
-            dao.saveSalary(s);
+            s.currency = obj.optString("currency", "BYN");
+            s.detailsText = obj.optString("detailsText", "");
+            s.paymentsJson = obj.optString("paymentsJson", "[]");
+            s.isClosed = obj.optBoolean("isClosed", false);
+            parsedSalaries.add(s);
         }
 
-        return "Восстановлено:\n• Рейсов: " + tripsArray.length() +
-                "\n• Чеков: " + receiptsArray.length() +
-                "\n• Ведомостей: " + salariesArray.length();
+        dao.deleteAllReceipts();
+        dao.deleteAllTrips();
+        dao.deleteAllSalaries();
+
+        for (Trip t : parsedTrips) dao.insertTripWithId(t);
+        for (Receipt r : parsedReceipts) dao.insertReceiptWithId(r);
+        for (Salary s : parsedSalaries) dao.saveSalary(s);
+
+        if (settings != null && root.has("settings")) {
+            settings.importSettingsFromJson(root.optJSONObject("settings"));
+        }
+
+        return "Восстановлено:\n• Рейсов: " + parsedTrips.size() +
+                "\n• Чеков: " + parsedReceipts.size() +
+                "\n• Ведомостей: " + parsedSalaries.size();
+    }
+
+    /**
+     * Выборочное удаление данных.
+     * @param periodPrefix null = за всё время; "2026" = за 2026 год; "2026-12" = за декабрь 2026
+     */
+    public String deleteSelective(
+            String periodPrefix,
+            boolean deleteTrips,
+            boolean deleteReceipts,
+            boolean deleteSalaries,
+            boolean deleteSettings
+    ) {
+        int removedTrips = 0;
+        int removedReceipts = 0;
+        int removedSalaries = 0;
+
+        if (periodPrefix == null) {
+            // За всё время
+            if (deleteTrips) {
+                removedTrips = dao.getAllTrips().size();
+                removedReceipts = dao.getAllReceipts().size();
+                dao.deleteAllReceipts();
+                dao.deleteAllTrips();
+            } else if (deleteReceipts) {
+                removedReceipts = dao.getAllReceipts().size();
+                dao.deleteAllReceipts();
+            }
+
+            if (deleteSalaries) {
+                removedSalaries = dao.getAllSalaries().size();
+                dao.deleteAllSalaries();
+            }
+
+            if (deleteSettings && settings != null) {
+                settings.clearAllUserSettings();
+            }
+        } else {
+            // За конкретный год ("2026") или месяц ("2026-12")
+            if (deleteTrips) {
+                for (Trip t : dao.getAllTrips()) {
+                    String refDate = (t.isCompleted && t.endDate != null && !t.endDate.isEmpty()) ? t.endDate : t.startDate;
+                    if (refDate != null && refDate.startsWith(periodPrefix)) {
+                        removedReceipts += dao.getReceiptsByTripId(t.id).size();
+                        dao.deleteReceiptsByTripId(t.id);
+                        dao.deleteTrip(t);
+                        removedTrips++;
+                    }
+                }
+            } else if (deleteReceipts) {
+                for (Receipt r : dao.getAllReceipts()) {
+                    if (r.date != null && r.date.startsWith(periodPrefix)) {
+                        dao.deleteReceipt(r);
+                        removedReceipts++;
+                    }
+                }
+            }
+
+            if (deleteSalaries) {
+                for (Salary s : dao.getAllSalaries()) {
+                    if (s.month != null && s.month.startsWith(periodPrefix)) {
+                        dao.deleteSalary(s);
+                        removedSalaries++;
+                    }
+                }
+            }
+        }
+        return String.format("Удалено:\n• Рейсов: %d\n• Чеков: %d\n• Ведомостей: %d",
+                removedTrips, removedReceipts, removedSalaries);
     }
 }

@@ -21,6 +21,7 @@ public class Receipt {
 
     public String itemName;       // Товар или услуга
     public String date;           // Дата чека ("2026-12-12")
-    public long amount;           // Сумма по чеку (в копейках)
+    public long amount;           // Сумма по чеку (в копейках/центах)
     public long tripId;           // Обязательный ID рейса
+    public String currency;       // Валюта чека ("BYN", "EUR", "USD", "RUB")
 }

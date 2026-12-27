@@ -13,7 +13,13 @@ public class Trip {
     public int startOdometer;     // Одометр на начало
     public int endOdometer;       // Одометр на конец (0 пока в пути)
     public int distance;          // Пройденный километраж
-    public int russiaDays;        // Количество дней в России (РФ)
+    public int russiaDays;        // Оставлено для обратной совместимости со старыми записями
     public int idleDays;          // Количество дней простоя
     public boolean isCompleted;   // true = Завершён, false = В пути
+
+    // JSON-массив этапов маршрута: [{"role":"start","country":"Беларусь","days":2,"currency":"BYN"}, ...]
+    public String countriesJson;
+    public long advanceAmount;      // Выдано на расходы в рейс (в копейках/центах)
+    public String advanceCurrency;  // Валюта аванса ("BYN", "EUR", "USD", "RUB")
+
 }

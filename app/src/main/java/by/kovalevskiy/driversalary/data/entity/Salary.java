@@ -12,14 +12,19 @@ public class Salary {
 
     public int tripsCount;             // Количество завершённых рейсов
     public int totalDistance;          // Общий пробег (км)
-    public long totalBelarusDays;      // Дней в РБ
-    public long totalRussiaDays;       // Дней в РФ
-    public long paidIdleDays;          // Оплачиваемых дней простоя (с 3-го дня)
+    public long totalBelarusDays;      // Общее число оплаченных дней (для совместимости)
+    public long totalRussiaDays;       // Устаревшее поле
+    public long paidIdleDays;          // Оплачиваемых дней простоя
 
-    public long distancePayKopecks;    // Сумма за пробег
-    public long belarusPayKopecks;     // Сумма суточных РБ
-    public long russiaPayKopecks;      // Сумма суточных РФ
-    public long idlePayKopecks;        // Сумма за простой
-    public long receiptsPayKopecks;    // Компенсация по чекам
-    public long totalAmount;           // Итого к выплате (в копейках)
+    public long distancePayKopecks;    // Сумма за пробег (в выбранной валюте)
+    public long belarusPayKopecks;     // Сумма всех суточных (в выбранной валюте)
+    public long russiaPayKopecks;      // Устаревшее поле
+    public long idlePayKopecks;        // Сумма за простой (в выбранной валюте)
+    public long receiptsPayKopecks;    // Компенсация по чекам (в выбранной валюте)
+    public long totalAmount;           // Итого к выплате (в копейках/центах выбранной валюты)
+
+    public String currency;            // Валюта расчёта ("BYN", "EUR", "USD", "RUB")
+    public String detailsText;         // Полная детализация расчёта (страны, конструктор, курсы, чеки)
+    public String paymentsJson;        // JSON переводов от бухгалтера за этот месяц
+    public boolean isClosed;           // true = Месяц закрыт водителем
 }
