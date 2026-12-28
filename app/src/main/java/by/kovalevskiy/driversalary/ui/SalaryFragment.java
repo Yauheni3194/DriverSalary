@@ -76,6 +76,12 @@ public class SalaryFragment extends Fragment {
         settingsManager = new SettingsManager(requireContext());
         salaryService = new SalaryService(dao, settingsManager);
 
+        getParentFragmentManager().setFragmentResultListener(
+                "salary_history_changed",
+                getViewLifecycleOwner(),
+                (requestKey, result) -> syncSavedMonthStateFromDb()
+        );
+
         selectedCurrency = settingsManager.getSelectedSalaryCurrency();
         syncCurrencyChipUi();
         updateMonthLabel();
@@ -530,6 +536,28 @@ public class SalaryFragment extends Fragment {
         });
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (binding != null && dao != null) {
+            syncSavedMonthStateFromDb();
+        }
+    }
+
+    private void syncSavedMonthStateFromDb() {
+        if (binding == null || dao == null || lastBreakdown == null) return;
+        if (binding.cardSalaryResult.getVisibility() != View.VISIBLE) return;
+
+        Salary saved = dao.getSalaryByMonth(selectedMonth.toString());
+        if (saved != null) {
+            currentMonthPayments = SalaryHistoryFragment.parsePayments(saved.paymentsJson);
+            currentMonthClosed = saved.isClosed;
+        } else {
+            currentMonthPayments = new ArrayList<SalaryHistoryFragment.PaymentRecord>();
+            currentMonthClosed = false;
+        }
+        renderMonthPaymentsAndTotals();
+    }
     private void renderMonthPaymentsAndTotals() {
         if (lastBreakdown == null) return;
 

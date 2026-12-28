@@ -877,6 +877,14 @@ public class SalaryHistoryFragment extends DialogFragment {
     }
 
     @Override
+    public void onDismiss(@NonNull android.content.DialogInterface dialog) {
+        super.onDismiss(dialog);
+        if (isAdded()) {
+            getParentFragmentManager().setFragmentResult("salary_history_changed", new Bundle());
+        }
+    }
+
+    @Override
     public void onDestroyView() {
         super.onDestroyView();
         binding = null;

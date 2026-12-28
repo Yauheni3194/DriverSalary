@@ -3,6 +3,8 @@ package by.kovalevskiy.driversalary.ui;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -26,6 +28,7 @@ import com.google.android.material.textfield.TextInputLayout;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -40,9 +43,6 @@ import by.kovalevskiy.driversalary.data.entity.Receipt;
 import by.kovalevskiy.driversalary.data.entity.Trip;
 import by.kovalevskiy.driversalary.databinding.FragmentReceiptsBinding;
 import by.kovalevskiy.driversalary.service.SettingsManager;
-
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 
 public class ReceiptsFragment extends Fragment {
 
@@ -83,7 +83,19 @@ public class ReceiptsFragment extends Fragment {
 
         binding.btnFilterReceipts.setOnClickListener(v -> showFilterModeDialog());
         loadReceipts();
-        binding.btnAddReceipt.setOnClickListener(v -> showReceiptDialog(null));
+
+        binding.btnAddReceipt.setOnClickListener(v -> {
+            if (db.appDao().getAllTrips().isEmpty()) {
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("Нет доступных рейсов")
+                        .setMessage("Любой чек, доплата или штраф должны быть привязаны к рейсу.\n\nСначала создайте хотя бы один рейс во вкладке «Рейсы».")
+                        .setPositiveButton("Понятно", null)
+                        .show();
+                return;
+            }
+            showReceiptDialog(null);
+        });
+
         binding.listReceipts.setOnItemClickListener((parent, view, position, id) -> {
             Receipt selectedReceipt = currentReceipts.get(position);
             showReceiptDialog(selectedReceipt);
@@ -107,6 +119,7 @@ public class ReceiptsFragment extends Fragment {
             loadReceipts();
         }
     }
+
     private void showFilterModeDialog() {
         String[] options = {"Все записи", "По году и месяцу...", "По конкретному рейсу..."};
         new AlertDialog.Builder(requireContext())
@@ -277,7 +290,7 @@ public class ReceiptsFragment extends Fragment {
                     tripLabel = "Рейс №" + r.tripId;
                 }
             } else {
-                tripLabel = "Без привязки к рейсу";
+                tripLabel = "Рейс не указан";
             }
 
             TextView t2 = new TextView(requireContext());
@@ -338,7 +351,6 @@ public class ReceiptsFragment extends Fragment {
             tilAmount.setHint(isOp ? "Сумма *" : "Сумма по чеку *");
             setupEntryCategorySpinner(spinnerCategory, btnAddCategory, btnRemoveCategory, initialCategory, isOp);
         };
-
         applyTypeUi.run();
 
         chipGroupType.setOnCheckedStateChangeListener((group, checkedIds) -> {
@@ -352,46 +364,270 @@ public class ReceiptsFragment extends Fragment {
 
         setupCurrencySpinner(spinnerCurrency, existingReceipt != null ? existingReceipt.currency : "BYN");
 
-        etDate.setOnClickListener(v -> {
-            etDate.setError(null);
-            pickDate(etDate);
-        });
-
         List<Trip> allTrips = db.appDao().getAllTrips();
+        final boolean isEdit = (existingReceipt != null);
         final long[] targetTripIdHolder = {0L};
+        final boolean[] isAutoLinkedHolder = {false};
+        final String[] switchedFromTripNumberHolder = {null};
+
         if (existingReceipt != null) {
             etDate.setText(existingReceipt.date);
             etAmount.setText(String.format(Locale.US, "%.2f", existingReceipt.amount / 100.0));
             targetTripIdHolder[0] = existingReceipt.tripId;
-        } else {
-            Trip activeTrip = db.appDao().getActiveTrip();
-            if (activeTrip != null) {
-                targetTripIdHolder[0] = activeTrip.id;
-            }
         }
-        updateTripSelectorLabel(tvTripInfo, targetTripIdHolder[0], allTrips);
-        tvTripInfo.setOnClickListener(v -> {
+        updateTripSelectorLabel(tvTripInfo, targetTripIdHolder[0], allTrips, etDate.getText().toString().trim(), isAutoLinkedHolder[0], isEdit, switchedFromTripNumberHolder[0]);
+
+        Runnable openTripPicker = () -> {
             if (allTrips.isEmpty()) {
-                Toast.makeText(requireContext(), "Нет доступных рейсов для привязки", Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(), "Нет доступных рейсов. Сначала создайте рейс.", Toast.LENGTH_LONG).show();
                 return;
             }
-            String[] items = new String[allTrips.size() + 1];
-            items[0] = "Без привязки к рейсу";
-            for (int i = 0; i < allTrips.size(); i++) {
-                Trip t = allTrips.get(i);
-                items[i + 1] = "Рейс №" + t.getDisplayNumber() + " (" + t.startDate + (t.isCompleted ? " — " + t.endDate : ", В пути") + ")";
+            String curDateStr = etDate.getText().toString().trim();
+            long nearestBeforeId = -1L;
+            long nearestBeforeDays = Long.MAX_VALUE;
+            long nearestAfterId = -1L;
+            long nearestAfterDays = Long.MAX_VALUE;
+
+            boolean hasAnyExactMatch = false;
+            if (!curDateStr.isEmpty()) {
+                for (Trip t : allTrips) {
+                    if (isDateWithinTrip(curDateStr, t)) {
+                        hasAnyExactMatch = true;
+                        break;
+                    }
+                }
+                if (!hasAnyExactMatch) {
+                    try {
+                        LocalDate targetDate = LocalDate.parse(curDateStr);
+                        for (Trip t : allTrips) {
+                            if (t.isCompleted && t.endDate != null && !t.endDate.isEmpty()) {
+                                LocalDate end = LocalDate.parse(t.endDate);
+                                if (end.isBefore(targetDate)) {
+                                    long diff = ChronoUnit.DAYS.between(end, targetDate);
+                                    if (diff < nearestBeforeDays) {
+                                        nearestBeforeDays = diff;
+                                        nearestBeforeId = t.id;
+                                    }
+                                }
+                            }
+                            if (t.startDate != null && !t.startDate.isEmpty()) {
+                                LocalDate start = LocalDate.parse(t.startDate);
+                                if (start.isAfter(targetDate)) {
+                                    long diff = ChronoUnit.DAYS.between(targetDate, start);
+                                    if (diff < nearestAfterDays) {
+                                        nearestAfterDays = diff;
+                                        nearestAfterId = t.id;
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
             }
-            new AlertDialog.Builder(requireContext())
-                    .setTitle("Выберите рейс")
-                    .setItems(items, (d, which) -> {
-                        targetTripIdHolder[0] = (which == 0) ? 0L : allTrips.get(which - 1).id;
+
+            final long finalBeforeId = nearestBeforeId;
+            final long finalBeforeDays = nearestBeforeDays;
+            final long finalAfterId = nearestAfterId;
+            final long finalAfterDays = nearestAfterDays;
+            final boolean finalHasMatch = hasAnyExactMatch;
+
+            BaseAdapter pickerAdapter = new BaseAdapter() {
+                @Override
+                public int getCount() {
+                    return allTrips.size();
+                }
+
+                @Override
+                public Trip getItem(int position) {
+                    return allTrips.get(position);
+                }
+
+                @Override
+                public long getItemId(int position) {
+                    return allTrips.get(position).id;
+                }
+
+                @Override
+                public View getView(int position, View convertView, ViewGroup parent) {
+                    Trip t = getItem(position);
+                    float density = getResources().getDisplayMetrics().density;
+                    int outerH = (int) (16 * density);
+                    int outerV = (int) (4 * density);
+                    int padH = (int) (12 * density);
+                    int padV = (int) (10 * density);
+
+                    LinearLayout wrapper = new LinearLayout(requireContext());
+                    wrapper.setOrientation(LinearLayout.VERTICAL);
+                    wrapper.setPadding(outerH, outerV, outerH, outerV);
+
+                    LinearLayout card = new LinearLayout(requireContext());
+                    card.setOrientation(LinearLayout.VERTICAL);
+                    card.setPadding(padH, padV, padH, padV);
+
+                    boolean isCurrent = (t.id == targetTripIdHolder[0]);
+                    boolean isDateMatch = (!curDateStr.isEmpty() && isDateWithinTrip(curDateStr, t));
+                    boolean isNearestBefore = (!curDateStr.isEmpty() && !finalHasMatch && t.id == finalBeforeId);
+                    boolean isNearestAfter = (!curDateStr.isEmpty() && !finalHasMatch && t.id == finalAfterId);
+
+                    int fillColor = Color.parseColor("#F5F7FA");
+                    int strokeColor = Color.parseColor("#DCE2E8");
+                    int titleColor = Color.parseColor("#212121");
+                    int subColor = Color.parseColor("#424242");
+
+                    if (isCurrent) {
+                        fillColor = Color.parseColor("#E8F5E9");
+                        strokeColor = Color.parseColor("#2E7D32");
+                        titleColor = Color.parseColor("#1B5E20");
+                        subColor = Color.parseColor("#2E7D32");
+                    } else if (isDateMatch) {
+                        fillColor = Color.parseColor("#E3F2FD");
+                        strokeColor = Color.parseColor("#64B5F6");
+                        titleColor = Color.parseColor("#0D47A1");
+                        subColor = Color.parseColor("#1565C0");
+                    } else if (isNearestBefore || isNearestAfter) {
+                        fillColor = Color.parseColor("#ECEFF1");
+                        strokeColor = Color.parseColor("#90A4AE");
+                        titleColor = Color.parseColor("#37474F");
+                        subColor = Color.parseColor("#455A64");
+                    }
+
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(10 * density);
+                    bg.setColor(fillColor);
+                    bg.setStroke(isCurrent ? Math.max(4, (int) (2.2f * density)) : Math.max(2, (int) (1.2f * density)), strokeColor);
+                    card.setBackground(bg);
+
+                    String period = t.isCompleted ? (t.startDate + " — " + t.endDate) : ("с " + t.startDate + ", В пути");
+                    TextView tvMain = new TextView(requireContext());
+                    tvMain.setText("Рейс №" + t.getDisplayNumber() + " (" + period + ")" + (isDateMatch ? " ✓" : ""));
+                    tvMain.setTextSize(14.5f);
+                    tvMain.setTypeface(null, Typeface.BOLD);
+                    tvMain.setTextColor(titleColor);
+                    card.addView(tvMain);
+
+                    List<String> hints = new ArrayList<String>();
+                    if (isCurrent) {
+                        hints.add("Выбран сейчас");
+                    }
+                    if (isDateMatch) {
+                        hints.add("✓ подходит по дате");
+                    } else {
+                        if (isNearestBefore) {
+                            hints.add("⬅ ближайший до (" + finalBeforeDays + " дн. назад)");
+                        }
+                        if (isNearestAfter) {
+                            hints.add("➡ ближайший после (через " + finalAfterDays + " дн.)");
+                        }
+                    }
+
+                    if (!hints.isEmpty()) {
+                        TextView tvSub = new TextView(requireContext());
+                        tvSub.setText(String.join(" • ", hints));
+                        tvSub.setTextSize(12.5f);
+                        tvSub.setTypeface(null, Typeface.BOLD);
+                        tvSub.setTextColor(subColor);
+                        tvSub.setPadding(0, (int) (3 * density), 0, 0);
+                        card.addView(tvSub);
+                    }
+
+                    wrapper.addView(card);
+                    return wrapper;
+                }
+            };
+
+            AlertDialog pickerDialog = new AlertDialog.Builder(requireContext())
+                    .setTitle("Выберите рейс *")
+                    .setAdapter(pickerAdapter, (d, which) -> {
+                        targetTripIdHolder[0] = allTrips.get(which).id;
+                        isAutoLinkedHolder[0] = false;
+                        switchedFromTripNumberHolder[0] = null;
                         etDate.setError(null);
-                        updateTripSelectorLabel(tvTripInfo, targetTripIdHolder[0], allTrips);
+                        updateTripSelectorLabel(tvTripInfo, targetTripIdHolder[0], allTrips, etDate.getText().toString().trim(), false, isEdit, null);
                     })
-                    .show();
+                    .setNegativeButton("Отмена", null)
+                    .create();
+            pickerDialog.show();
+            if (pickerDialog.getListView() != null) {
+                pickerDialog.getListView().setDivider(null);
+                pickerDialog.getListView().setDividerHeight(0);
+            }
+        };
+
+        tvTripInfo.setOnClickListener(v -> openTripPicker.run());
+
+        etDate.setOnClickListener(v -> {
+            etDate.setError(null);
+            pickDate(etDate, pickedDateStr -> {
+                long prevTripId = targetTripIdHolder[0];
+                String prevTripDisplay = null;
+                if (prevTripId > 0) {
+                    for (Trip t : allTrips) {
+                        if (t.id == prevTripId) {
+                            prevTripDisplay = t.getDisplayNumber();
+                            break;
+                        }
+                    }
+                }
+
+                List<Trip> matchingTrips = findMatchingTripsByDate(pickedDateStr, allTrips);
+                if (matchingTrips.size() == 1) {
+                    Trip matched = matchingTrips.get(0);
+                    targetTripIdHolder[0] = matched.id;
+                    isAutoLinkedHolder[0] = true;
+
+                    if (prevTripId > 0 && prevTripId != matched.id) {
+                        String oldNum = (prevTripDisplay != null) ? prevTripDisplay : String.valueOf(prevTripId);
+                        switchedFromTripNumberHolder[0] = oldNum;
+                        Toast.makeText(requireContext(),
+                                "Привязка изменена: Рейс №" + oldNum + " → Рейс №" + matched.getDisplayNumber() + " (по дате)",
+                                Toast.LENGTH_LONG).show();
+                    } else {
+                        switchedFromTripNumberHolder[0] = null;
+                        Toast.makeText(requireContext(),
+                                "Автоматически подобран Рейс №" + matched.getDisplayNumber(),
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    updateTripSelectorLabel(tvTripInfo, targetTripIdHolder[0], allTrips, pickedDateStr, true, isEdit, switchedFromTripNumberHolder[0]);
+                } else if (matchingTrips.size() > 1) {
+                    final long capturedPrevId = prevTripId;
+                    final String capturedPrevNum = prevTripDisplay;
+                    String[] matchLabels = new String[matchingTrips.size()];
+                    for (int i = 0; i < matchingTrips.size(); i++) {
+                        Trip t = matchingTrips.get(i);
+                        String period = t.isCompleted ? (t.startDate + " — " + t.endDate) : ("с " + t.startDate + ", В пути");
+                        matchLabels[i] = "Рейс №" + t.getDisplayNumber() + " (" + period + ") ✓";
+                    }
+                    new AlertDialog.Builder(requireContext())
+                            .setTitle("Подходящие рейсы на " + pickedDateStr)
+                            .setItems(matchLabels, (d, which) -> {
+                                Trip pickedTrip = matchingTrips.get(which);
+                                targetTripIdHolder[0] = pickedTrip.id;
+                                isAutoLinkedHolder[0] = false;
+                                if (capturedPrevId > 0 && capturedPrevId != pickedTrip.id) {
+                                    String oldNum = (capturedPrevNum != null) ? capturedPrevNum : String.valueOf(capturedPrevId);
+                                    switchedFromTripNumberHolder[0] = oldNum;
+                                    Toast.makeText(requireContext(),
+                                            "Привязка изменена: Рейс №" + oldNum + " → Рейс №" + pickedTrip.getDisplayNumber(),
+                                            Toast.LENGTH_LONG).show();
+                                } else {
+                                    switchedFromTripNumberHolder[0] = null;
+                                }
+                                updateTripSelectorLabel(tvTripInfo, targetTripIdHolder[0], allTrips, pickedDateStr, false, isEdit, switchedFromTripNumberHolder[0]);
+                            })
+                            .setNegativeButton("Выбрать другой", (d, w) -> openTripPicker.run())
+                            .show();
+                } else {
+                    switchedFromTripNumberHolder[0] = null;
+                    if (isAutoLinkedHolder[0]) {
+                        targetTripIdHolder[0] = 0L;
+                        isAutoLinkedHolder[0] = false;
+                    }
+                    updateTripSelectorLabel(tvTripInfo, targetTripIdHolder[0], allTrips, pickedDateStr, false, isEdit, null);
+                }
+            });
         });
 
-        boolean isEdit = (existingReceipt != null);
         AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
                 .setTitle(isEdit ? "Редактировать запись" : "Новая запись")
                 .setView(dialogView)
@@ -435,6 +671,16 @@ public class ReceiptsFragment extends Fragment {
             }
 
             long linkedTripId = targetTripIdHolder[0];
+            if (linkedTripId <= 0 || db.appDao().getTripById(linkedTripId) == null) {
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("Выберите рейс")
+                        .setMessage("Запись не может быть сохранена без привязки к рейсу.\n\nВыберите рейс, к которому относится этот чек, доплата или штраф.")
+                        .setPositiveButton("Выбрать рейс", (d, w) -> openTripPicker.run())
+                        .setNegativeButton("Отмена", null)
+                        .show();
+                return;
+            }
+
             String selectedCur = CURRENCIES.get(spinnerCurrency.getSelectedItemPosition());
 
             Runnable performSave = () -> {
@@ -456,35 +702,51 @@ public class ReceiptsFragment extends Fragment {
                 dialog.dismiss();
             };
 
-            if (linkedTripId > 0) {
-                Trip targetTrip = db.appDao().getTripById(linkedTripId);
-                if (targetTrip != null && targetTrip.startDate != null && !targetTrip.startDate.isEmpty()) {
-                    LocalDate receiptDate = LocalDate.parse(dateStr);
-                    LocalDate tripStart = LocalDate.parse(targetTrip.startDate);
-                    boolean outOfRange = receiptDate.isBefore(tripStart);
-                    if (!outOfRange && targetTrip.isCompleted && targetTrip.endDate != null && !targetTrip.endDate.isEmpty()) {
-                        LocalDate tripEnd = LocalDate.parse(targetTrip.endDate);
-                        outOfRange = receiptDate.isAfter(tripEnd);
-                    }
-
-                    if (outOfRange) {
-                        String rangeText = targetTrip.isCompleted
-                                ? (targetTrip.startDate + " — " + targetTrip.endDate)
-                                : ("с " + targetTrip.startDate);
-                        new AlertDialog.Builder(requireContext())
-                                .setTitle("Дата вне дат рейса")
-                                .setMessage("Указанная дата (" + dateStr + ") не входит в период рейса №" +
-                                        targetTrip.getDisplayNumber() + " (" + rangeText + ").\n\nВсё равно сохранить?")
-                                .setPositiveButton("Сохранить всё равно", (d, w) -> performSave.run())
-                                .setNegativeButton("Исправить дату", null)
-                                .show();
-                        return;
-                    }
-                }
+            Trip targetTrip = db.appDao().getTripById(linkedTripId);
+            if (targetTrip != null && !isDateWithinTrip(dateStr, targetTrip)) {
+                String rangeText = targetTrip.isCompleted
+                        ? (targetTrip.startDate + " — " + targetTrip.endDate)
+                        : ("с " + targetTrip.startDate);
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("Дата вне дат рейса")
+                        .setMessage("Указанная дата (" + dateStr + ") не входит в период рейса №" +
+                                targetTrip.getDisplayNumber() + " (" + rangeText + ").\n\nВсё равно сохранить?")
+                        .setPositiveButton("Сохранить всё равно", (d, w) -> performSave.run())
+                        .setNegativeButton("Исправить дату", null)
+                        .show();
+                return;
             }
 
             performSave.run();
         });
+    }
+
+    private boolean isDateWithinTrip(String dateStr, Trip trip) {
+        if (dateStr == null || dateStr.isEmpty() || trip == null || trip.startDate == null || trip.startDate.isEmpty()) {
+            return false;
+        }
+        try {
+            LocalDate d = LocalDate.parse(dateStr);
+            LocalDate start = LocalDate.parse(trip.startDate);
+            if (d.isBefore(start)) return false;
+            if (trip.isCompleted && trip.endDate != null && !trip.endDate.isEmpty()) {
+                LocalDate end = LocalDate.parse(trip.endDate);
+                return !d.isAfter(end);
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private List<Trip> findMatchingTripsByDate(String dateStr, List<Trip> allTrips) {
+        List<Trip> matches = new ArrayList<Trip>();
+        for (Trip t : allTrips) {
+            if (isDateWithinTrip(dateStr, t)) {
+                matches.add(t);
+            }
+        }
+        return matches;
     }
 
     private void setupEntryCategorySpinner(Spinner spinner, Button btnAdd, Button btnRemove, String initialCategory, boolean isOperation) {
@@ -569,18 +831,101 @@ public class ReceiptsFragment extends Fragment {
         });
     }
 
-    private void updateTripSelectorLabel(TextView tv, long tripId, List<Trip> allTrips) {
+    private void updateTripSelectorLabel(
+            TextView tv,
+            long tripId,
+            List<Trip> allTrips,
+            String currentDateStr,
+            boolean isAutoLinked,
+            boolean isEdit,
+            @Nullable String switchedFromTripNumber
+    ) {
+        float density = getResources().getDisplayMetrics().density;
+        int padH = (int) (12 * density);
+        int padV = (int) (10 * density);
+        tv.setPadding(padH, padV, padH, padV);
+        tv.setTypeface(null, Typeface.BOLD);
+
+        GradientDrawable boxBg = new GradientDrawable();
+        boxBg.setCornerRadius(10 * density);
+
         if (tripId <= 0) {
-            tv.setText("Привязка: без привязки к рейсу (нажмите, чтобы выбрать)");
+            boxBg.setColor(Color.parseColor("#FFF3E0"));
+            boxBg.setStroke(Math.max(2, (int) (1.2f * density)), Color.parseColor("#FFB74D"));
+            tv.setBackground(boxBg);
+            tv.setTextColor(Color.parseColor("#E65100"));
+            if (currentDateStr != null && !currentDateStr.isEmpty()) {
+                tv.setText("⚠️ На эту дату рейс не найден — нажмите, чтобы выбрать *");
+            } else {
+                tv.setText("🚛 Выберите дату или нажмите, чтобы выбрать рейс *");
+            }
             return;
         }
+
+        Trip linkedTrip = null;
         for (Trip t : allTrips) {
             if (t.id == tripId) {
-                tv.setText("Привязка: Рейс №" + t.getDisplayNumber() + " (" + t.startDate + ") [изменить]");
-                return;
+                linkedTrip = t;
+                break;
             }
         }
-        tv.setText("Привязка: Рейс №" + tripId + " [изменить]");
+
+        boolean hasDateMismatch = (linkedTrip != null
+                && currentDateStr != null
+                && !currentDateStr.isEmpty()
+                && !isDateWithinTrip(currentDateStr, linkedTrip));
+
+        if (hasDateMismatch) {
+            if (isEdit) {
+                boxBg.setColor(Color.parseColor("#E8F5E9"));
+                boxBg.setStroke(Math.max(2, (int) (1.2f * density)), Color.parseColor("#81C784"));
+                tv.setTextColor(Color.parseColor("#1B5E20"));
+            } else {
+                boxBg.setColor(Color.parseColor("#FFF3E0"));
+                boxBg.setStroke(Math.max(2, (int) (1.2f * density)), Color.parseColor("#FFB74D"));
+                tv.setTextColor(Color.parseColor("#E65100"));
+            }
+            tv.setBackground(boxBg);
+            String period = linkedTrip.isCompleted
+                    ? (linkedTrip.startDate + " — " + linkedTrip.endDate)
+                    : ("с " + linkedTrip.startDate + ", В пути");
+            tv.setText("⚠️ Привязка: Рейс №" + linkedTrip.getDisplayNumber() + " (" + period + ") — дата вне дат рейса [изменить]");
+            return;
+        }
+
+        if (switchedFromTripNumber != null && !switchedFromTripNumber.isEmpty()) {
+            boxBg.setColor(Color.parseColor("#FFF3E0"));
+            boxBg.setStroke(Math.max(2, (int) (1.2f * density)), Color.parseColor("#FFB74D"));
+            tv.setBackground(boxBg);
+            tv.setTextColor(Color.parseColor("#E65100"));
+            if (linkedTrip != null) {
+                String period = linkedTrip.isCompleted
+                        ? (linkedTrip.startDate + " — " + linkedTrip.endDate)
+                        : ("с " + linkedTrip.startDate + ", В пути");
+                tv.setText("⚠️ Привязка: Рейс №" + linkedTrip.getDisplayNumber() + " (" + period + ") • Изменено с Рейса №" + switchedFromTripNumber + " по новой дате [изменить]");
+            } else {
+                tv.setText("⚠️ Привязка: Рейс №" + tripId + " • Изменено с Рейса №" + switchedFromTripNumber + " по новой дате [изменить]");
+            }
+            return;
+        }
+
+        boxBg.setColor(Color.parseColor("#E8F5E9"));
+        boxBg.setStroke(Math.max(2, (int) (1.2f * density)), Color.parseColor("#81C784"));
+        tv.setBackground(boxBg);
+        tv.setTextColor(Color.parseColor("#1B5E20"));
+
+        String suffix = isAutoLinked
+                ? " • Подобран автоматически по дате (нажмите, чтобы изменить)"
+                : " [изменить]";
+
+        if (linkedTrip != null) {
+            String period = linkedTrip.isCompleted
+                    ? (linkedTrip.startDate + " — " + linkedTrip.endDate)
+                    : ("с " + linkedTrip.startDate + ", В пути");
+            tv.setText("✓ Привязка: Рейс №" + linkedTrip.getDisplayNumber() + " (" + period + ")" + suffix);
+        } else {
+            tv.setText("✓ Привязка: Рейс №" + tripId + suffix);
+        }
     }
 
     private void setupCurrencySpinner(Spinner spinner, String selectedCurrency) {
@@ -593,13 +938,20 @@ public class ReceiptsFragment extends Fragment {
         }
     }
 
-    private void pickDate(EditText target) {
-        Calendar c = Calendar.getInstance();
-        new DatePickerDialog(requireContext(), (view, year, month, day) -> {
-            target.setText(String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day));
-        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show();
+    private interface OnDatePickedListener {
+        void onDatePicked(String isoDate);
     }
 
+    private void pickDate(EditText target, @Nullable OnDatePickedListener listener) {
+        Calendar c = Calendar.getInstance();
+        new DatePickerDialog(requireContext(), (view, year, month, day) -> {
+            String formatted = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day);
+            target.setText(formatted);
+            if (listener != null) {
+                listener.onDatePicked(formatted);
+            }
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show();
+    }
     @Override
     public void onDestroyView() {
         super.onDestroyView();
