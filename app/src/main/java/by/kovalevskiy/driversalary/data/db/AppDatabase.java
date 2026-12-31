@@ -14,7 +14,7 @@ import by.kovalevskiy.driversalary.data.entity.Receipt;
 import by.kovalevskiy.driversalary.data.entity.Salary;
 import by.kovalevskiy.driversalary.data.entity.Trip;
 
-@Database(entities = {Trip.class, Receipt.class, Salary.class}, version = 10, exportSchema = false)
+@Database(entities = {Trip.class, Receipt.class, Salary.class}, version = 11, exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
 
     private static volatile AppDatabase INSTANCE;
@@ -23,6 +23,13 @@ public abstract class AppDatabase extends RoomDatabase {
         @Override
         public void migrate(@NonNull SupportSQLiteDatabase database) {
             database.execSQL("ALTER TABLE receipts ADD COLUMN entryType INTEGER NOT NULL DEFAULT 0");
+        }
+    };
+
+    public static final Migration MIGRATION_10_11 = new Migration(10, 11) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE salaries ADD COLUMN rulesSnapshotJson TEXT");
         }
     };
 
@@ -37,7 +44,7 @@ public abstract class AppDatabase extends RoomDatabase {
                                     AppDatabase.class,
                                     "driver_salary_db"
                             )
-                            .addMigrations(MIGRATION_9_10)
+                            .addMigrations(MIGRATION_9_10, MIGRATION_10_11)
                             .allowMainThreadQueries()
                             .build();
                 }

@@ -279,6 +279,7 @@ public class TripsFragment extends Fragment {
         }
         return sb.toString();
     }
+
     private void showTripDialog(@Nullable Trip existingTrip) {
         View dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_add_trip, null);
         TextView tvDialogHint = dialogView.findViewById(R.id.tv_dialog_hint);
@@ -362,7 +363,6 @@ public class TripsFragment extends Fragment {
                     })
             );
         }
-
         setupDynamicHint(tilIdleDays, etIdleDays, "Дней простоя — 0", "Дней простоя");
 
         AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
@@ -373,8 +373,14 @@ public class TripsFragment extends Fragment {
 
         if (isEditMode) {
             builder.setNeutralButton("Удалить", (dialog, which) -> {
+                String oldMonth = (existingTrip.isCompleted && existingTrip.endDate != null && existingTrip.endDate.length() >= 7)
+                        ? existingTrip.endDate.substring(0, 7)
+                        : null;
                 db.appDao().deleteReceiptsByTripId(existingTrip.id);
                 db.appDao().deleteTrip(existingTrip);
+                if (oldMonth != null) {
+                    salaryService.syncSalaryForMonthDataChange(oldMonth);
+                }
                 loadTrips();
                 Toast.makeText(requireContext(), "Рейс и все его чеки удалены", Toast.LENGTH_SHORT).show();
             });
@@ -382,6 +388,11 @@ public class TripsFragment extends Fragment {
 
         AlertDialog dialog = builder.create();
         dialog.show();
+
+        final String previousEndMonth = (isEditMode && existingTrip.isCompleted
+                && existingTrip.endDate != null && existingTrip.endDate.length() >= 7)
+                ? existingTrip.endDate.substring(0, 7)
+                : null;
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String startStr = etStartDate.getText().toString().trim();
@@ -439,7 +450,6 @@ public class TripsFragment extends Fragment {
                         "Для завершения рейса заполните и дату окончания, и конечный одометр", Toast.LENGTH_LONG).show();
                 return;
             }
-
             Trip trip = isEditMode ? existingTrip : new Trip();
             trip.tripNumber = etTripNumber.getText().toString().trim();
             trip.startDate = startStr;
@@ -519,6 +529,7 @@ public class TripsFragment extends Fragment {
                 trip.idleDays = idleDays;
                 trip.russiaDays = 0;
             }
+
             if (isEditMode) {
                 db.appDao().updateTrip(trip);
                 Toast.makeText(requireContext(), trip.isCompleted ? "Рейс завершён и сохранён!" : "Рейс обновлён!", Toast.LENGTH_SHORT).show();
@@ -526,11 +537,23 @@ public class TripsFragment extends Fragment {
                 db.appDao().insertTrip(trip);
                 Toast.makeText(requireContext(), trip.isCompleted ? "Рейс сохранён!" : "Рейс открыт (В пути)!", Toast.LENGTH_SHORT).show();
             }
+
+            String newEndMonth = (trip.isCompleted && trip.endDate != null && trip.endDate.length() >= 7)
+                    ? trip.endDate.substring(0, 7)
+                    : null;
+            if (previousEndMonth != null && !previousEndMonth.equals(newEndMonth)) {
+                salaryService.syncSalaryForMonthDataChange(previousEndMonth);
+            }
+            if (newEndMonth != null) {
+                salaryService.syncSalaryForMonthDataChange(newEndMonth);
+            }
+
             loadTrips();
             dialog.dismiss();
         });
     }
-    private void addRouteCountryRow(LinearLayout container, List<RouteCountryRow> rowsList,
+
+        private void addRouteCountryRow(LinearLayout container, List<RouteCountryRow> rowsList,
                                     String prefillCountry, int prefillDays, String prefillCurrency) {
         List<SettingsManager.CountryRate> savedRates = settings.getAllCountryRates();
         List<SettingsManager.CountryRate> options = new ArrayList<SettingsManager.CountryRate>(savedRates);

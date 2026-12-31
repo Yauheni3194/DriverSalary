@@ -50,6 +50,19 @@
                     android:text="Отметьте галочками пункты, участвующие в расчёте"
                     android:textColor="#757575"
                     android:textSize="12.5sp" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_default_salary_currency"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginBottom="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Валюта расчёта по умолчанию: BYN ▼"
+                    android:textColor="#0D47A1"
+                    android:textStyle="bold"
+                    app:backgroundTint="#E3F2FD"
+                    app:cornerRadius="10dp" />
 
                 <!-- Строка ставки за 1 км с чекбоксом -->
                 <LinearLayout

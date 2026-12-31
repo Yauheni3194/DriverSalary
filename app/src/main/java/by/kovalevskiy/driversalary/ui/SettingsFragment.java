@@ -48,6 +48,7 @@ import by.kovalevskiy.driversalary.databinding.FragmentSettingsBinding;
 import by.kovalevskiy.driversalary.service.BackupService;
 import by.kovalevskiy.driversalary.service.CurrencyService;
 import by.kovalevskiy.driversalary.service.LicenseManager;
+import by.kovalevskiy.driversalary.service.SalaryService;
 import by.kovalevskiy.driversalary.service.SettingsManager;
 
 public class SettingsFragment extends Fragment {
@@ -56,6 +57,7 @@ public class SettingsFragment extends Fragment {
     private SettingsManager settingsManager;
     private BackupService backupService;
     private LicenseManager licenseManager;
+    private SalaryService salaryService;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     private static final String[] CURRENCIES = {"BYN", "EUR", "USD", "RUB"};
@@ -85,7 +87,6 @@ public class SettingsFragment extends Fragment {
         binding = FragmentSettingsBinding.inflate(inflater, container, false);
         return binding.getRoot();
     }
-
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
@@ -94,6 +95,7 @@ public class SettingsFragment extends Fragment {
         settingsManager = new SettingsManager(requireContext());
         backupService = new BackupService(db.appDao(), settingsManager);
         licenseManager = new LicenseManager(requireContext());
+        salaryService = new SalaryService(db.appDao(), settingsManager);
 
         loadAllSettingsToUi();
         setupListeners();
@@ -108,6 +110,9 @@ public class SettingsFragment extends Fragment {
     }
 
     private void loadAllSettingsToUi() {
+        binding.btnDefaultSalaryCurrency.setText(
+                "Валюта расчёта по умолчанию: " + settingsManager.getSelectedSalaryCurrency() + " ▼"
+        );
         renderBaseRatesSummary();
 
         double eurRate = settingsManager.getRateToByn("EUR");
@@ -126,9 +131,10 @@ public class SettingsFragment extends Fragment {
     private void renderBaseRatesSummary() {
         binding.cbKmRateEnabled.setOnCheckedChangeListener(null);
         binding.cbKmRateEnabled.setChecked(settingsManager.isDistanceEnabled());
-        binding.cbKmRateEnabled.setOnCheckedChangeListener((btn, isChecked) ->
-                settingsManager.setDistanceEnabled(isChecked)
-        );
+        binding.cbKmRateEnabled.setOnCheckedChangeListener((btn, isChecked) -> {
+            settingsManager.setDistanceEnabled(isChecked);
+            salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+        });
 
         double kmVal = settingsManager.getTariffPerKmKopecks() / 100.0;
         String kmCur = settingsManager.getTariffPerKmCurrency();
@@ -136,9 +142,10 @@ public class SettingsFragment extends Fragment {
 
         binding.cbIdleRateEnabled.setOnCheckedChangeListener(null);
         binding.cbIdleRateEnabled.setChecked(settingsManager.isIdleEnabled());
-        binding.cbIdleRateEnabled.setOnCheckedChangeListener((btn, isChecked) ->
-                settingsManager.setIdleEnabled(isChecked)
-        );
+        binding.cbIdleRateEnabled.setOnCheckedChangeListener((btn, isChecked) -> {
+            settingsManager.setIdleEnabled(isChecked);
+            salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+        });
 
         double idleVal = settingsManager.getIdleRateKopecks() / 100.0;
         String idleCur = settingsManager.getIdleRateCurrency();
@@ -149,8 +156,8 @@ public class SettingsFragment extends Fragment {
         binding.tvIdleRateSummary.setText(String.format(Locale.US,
                 "Оплата простоя — %.2f %s / день (%s)", idleVal, idleCur, startDayText));
     }
-
     private void setupListeners() {
+        binding.btnDefaultSalaryCurrency.setOnClickListener(v -> showDefaultCurrencyDialog());
         binding.btnEditKmRate.setOnClickListener(v -> showEditKmRateDialog());
         binding.btnEditIdleRate.setOnClickListener(v -> showEditIdleRateDialog());
 
@@ -166,6 +173,7 @@ public class SettingsFragment extends Fragment {
                     if (!isAdded()) return;
                     requireActivity().runOnUiThread(() -> {
                         binding.btnFetchNbrb.setEnabled(true);
+                        salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
                         loadAllSettingsToUi();
                         Toast.makeText(requireContext(), "Курсы НБРБ обновлены", Toast.LENGTH_SHORT).show();
                     });
@@ -210,6 +218,28 @@ public class SettingsFragment extends Fragment {
         });
     }
 
+    private void showDefaultCurrencyDialog() {
+        String current = settingsManager.getSelectedSalaryCurrency();
+        int checkedIdx = 0;
+        for (int i = 0; i < CURRENCIES.length; i++) {
+            if (CURRENCIES[i].equalsIgnoreCase(current)) {
+                checkedIdx = i;
+                break;
+            }
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Валюта расчёта (пересчитает открытые месяцы)")
+                .setSingleChoiceItems(CURRENCIES, checkedIdx, (dialog, which) -> {
+                    String picked = CURRENCIES[which];
+                    settingsManager.setSelectedSalaryCurrency(picked);
+                    salaryService.convertAllOpenSalariesToCurrency(picked);
+                    binding.btnDefaultSalaryCurrency.setText("Валюта расчёта по умолчанию: " + picked + " ▼");
+                    dialog.dismiss();
+                    Toast.makeText(requireContext(), "Валюта расчёта: " + picked, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
     private void showEditKmRateDialog() {
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout layout = new LinearLayout(requireContext());
@@ -256,6 +286,7 @@ public class SettingsFragment extends Fragment {
                     if (kopecks > 0) {
                         settingsManager.setDistanceEnabled(true);
                     }
+                    salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
                     renderBaseRatesSummary();
                 })
                 .setNegativeButton("Отмена", null)
@@ -267,31 +298,38 @@ public class SettingsFragment extends Fragment {
         LinearLayout layout = new LinearLayout(requireContext());
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(pad, pad, pad, 0);
+
         LinearLayout row = new LinearLayout(requireContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+
         EditText etAmount = new EditText(requireContext());
         etAmount.setHint("Ставка за день простоя");
         etAmount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         etAmount.setText(String.format(Locale.US, "%.2f", settingsManager.getIdleRateKopecks() / 100.0));
         etAmount.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
         Spinner spCurrency = new Spinner(requireContext());
-        spCurrency.setAdapter(new ArrayAdapter<>(requireContext(),
+        spCurrency.setAdapter(new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, CURRENCIES));
         selectCurrencyInSpinner(spCurrency, settingsManager.getIdleRateCurrency());
+
         row.addView(etAmount);
         row.addView(spCurrency);
         layout.addView(row);
+
         TextView tvStartLabel = new TextView(requireContext());
         tvStartLabel.setText("С какого дня простоя начислять оплату (1 = с 1-го дня, 2 = со 2-го дня и т.д.):");
         tvStartLabel.setPadding(0, pad, 0, 4);
         tvStartLabel.setTextSize(13f);
         layout.addView(tvStartLabel);
+
         EditText etStartDay = new EditText(requireContext());
         etStartDay.setHint("День начала оплаты (1 = с первого дня)");
         etStartDay.setInputType(InputType.TYPE_CLASS_NUMBER);
         etStartDay.setText(String.valueOf(settingsManager.getFreeIdleDays() + 1));
         layout.addView(etStartDay);
+
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Оплата простоя")
                 .setView(layout)
@@ -321,12 +359,12 @@ public class SettingsFragment extends Fragment {
                     settingsManager.setIdleRateKopecks(kopecks);
                     settingsManager.setIdleRateCurrency(curr);
                     settingsManager.setFreeIdleDays(startDay - 1);
+                    salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
                     renderBaseRatesSummary();
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
     }
-
     private void renderCustomRulesList() {
         LinearLayout container = binding.layoutCustomRulesContainer;
         container.removeAllViews();
@@ -350,6 +388,7 @@ public class SettingsFragment extends Fragment {
                 if (index >= 0 && index < current.size()) {
                     current.get(index).isEnabled = isChecked;
                     settingsManager.saveCustomFormulaRules(current);
+                    salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
                 }
             });
 
@@ -394,6 +433,7 @@ public class SettingsFragment extends Fragment {
                     int removedDependents = beforeCleanup - updated.size();
 
                     settingsManager.saveCustomFormulaRules(updated);
+                    salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
                     renderCustomRulesList();
 
                     if (removedDependents > 0) {
@@ -426,7 +466,6 @@ public class SettingsFragment extends Fragment {
         }
         return "от начислений без чеков";
     }
-
     private void showCustomRuleDialog(@Nullable SettingsManager.CustomFormulaRule existingRule, int editIndex) {
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout layout = new LinearLayout(requireContext());
@@ -469,7 +508,6 @@ public class SettingsFragment extends Fragment {
         valRow.addView(spCurrency);
         layout.addView(valRow);
 
-        // Выбор базы для процента (показывается только при выборе типа "Процент (%)")
         LinearLayout percentBaseBox = new LinearLayout(requireContext());
         percentBaseBox.setOrientation(LinearLayout.VERTICAL);
         percentBaseBox.setPadding(0, (int) (8 * getResources().getDisplayMetrics().density), 0, 0);
@@ -573,12 +611,12 @@ public class SettingsFragment extends Fragment {
                         list.add(updatedRule);
                     }
                     settingsManager.saveCustomFormulaRules(list);
+                    salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
                     renderCustomRulesList();
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
     }
-
     private void renderCountryRatesList() {
         LinearLayout container = binding.layoutCountryRatesContainer;
         container.removeAllViews();
@@ -608,6 +646,7 @@ public class SettingsFragment extends Fragment {
             btnDel.setMinWidth(0);
             btnDel.setOnClickListener(v -> {
                 settingsManager.removeCountryRate(rate.country, rate.currency);
+                salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
                 renderCountryRatesList();
             });
             row.addView(tvCountry);
@@ -616,6 +655,7 @@ public class SettingsFragment extends Fragment {
             container.addView(row);
         }
     }
+
     private void showCountryRateDialog(@Nullable SettingsManager.CountryRate existingRate) {
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout layout = new LinearLayout(requireContext());
@@ -637,7 +677,7 @@ public class SettingsFragment extends Fragment {
             etAmount.setText(String.format(Locale.US, "%.2f", existingRate.dailyKopecks / 100.0));
         }
         Spinner spCurrency = new Spinner(requireContext());
-        spCurrency.setAdapter(new ArrayAdapter<>(requireContext(),
+        spCurrency.setAdapter(new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, CURRENCIES));
         selectCurrencyInSpinner(spCurrency, existingRate != null ? existingRate.currency : "EUR");
         rateRow.addView(etAmount);
@@ -666,6 +706,7 @@ public class SettingsFragment extends Fragment {
                         settingsManager.removeCountryRate(existingRate.country, existingRate.currency);
                     }
                     settingsManager.setCountryDailyRate(country, curr, Math.round(val * 100));
+                    salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
                     renderCountryRatesList();
                 })
                 .setNegativeButton("Отмена", null)
@@ -681,13 +722,13 @@ public class SettingsFragment extends Fragment {
             if (usd > 0) settingsManager.setRateToByn("USD", usd);
             if (rub100 > 0) settingsManager.setRateToByn("RUB", rub100 / 100.0);
             settingsManager.setRatesLastUpdated("Вручную от " + LocalDate.now());
+            salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
             loadAllSettingsToUi();
             Toast.makeText(requireContext(), "Курсы валют сохранены вручную", Toast.LENGTH_SHORT).show();
         } catch (NumberFormatException e) {
             Toast.makeText(requireContext(), "Проверьте формат курсов", Toast.LENGTH_SHORT).show();
         }
     }
-
     private void showCurrencyConverterDialog() {
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
         LinearLayout layout = new LinearLayout(requireContext());
@@ -701,11 +742,11 @@ public class SettingsFragment extends Fragment {
         LinearLayout spinnersRow = new LinearLayout(requireContext());
         spinnersRow.setOrientation(LinearLayout.HORIZONTAL);
         Spinner spFrom = new Spinner(requireContext());
-        spFrom.setAdapter(new ArrayAdapter<>(requireContext(),
+        spFrom.setAdapter(new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, CURRENCIES));
         spFrom.setSelection(1);
         Spinner spTo = new Spinner(requireContext());
-        spTo.setAdapter(new ArrayAdapter<>(requireContext(),
+        spTo.setAdapter(new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, CURRENCIES));
         spTo.setSelection(0);
         spinnersRow.addView(spFrom);
@@ -762,6 +803,7 @@ public class SettingsFragment extends Fragment {
                 .setPositiveButton("Закрыть", null)
                 .show();
     }
+
     private void handleExportUri(@Nullable Uri uri) {
         if (uri == null) return;
         executor.execute(() -> {
@@ -786,6 +828,7 @@ public class SettingsFragment extends Fragment {
             }
         });
     }
+
     private void handleImportUri(@Nullable Uri uri) {
         if (uri == null) return;
         executor.execute(() -> {
@@ -825,12 +868,12 @@ public class SettingsFragment extends Fragment {
                 "За всё время"
         };
         Spinner spMode = new Spinner(requireContext());
-        spMode.setAdapter(new ArrayAdapter<>(requireContext(),
+        spMode.setAdapter(new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, modes));
         layout.addView(spMode);
         int startYear = 2026;
         int endYear = Math.max(YearMonth.now().getYear(), startYear) + 1;
-        List<String> yearsList = new ArrayList<>();
+        List<String> yearsList = new ArrayList<String>();
         for (int y = startYear; y <= endYear; y++) {
             yearsList.add(String.valueOf(y));
         }
@@ -842,13 +885,13 @@ public class SettingsFragment extends Fragment {
         LinearLayout datePickRow = new LinearLayout(requireContext());
         datePickRow.setOrientation(LinearLayout.HORIZONTAL);
         Spinner spYear = new Spinner(requireContext());
-        spYear.setAdapter(new ArrayAdapter<>(requireContext(),
+        spYear.setAdapter(new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, yearsList));
         int curYearIdx = yearsList.indexOf(String.valueOf(YearMonth.now().getYear()));
         if (curYearIdx >= 0) spYear.setSelection(curYearIdx);
         spYear.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Spinner spMonth = new Spinner(requireContext());
-        spMonth.setAdapter(new ArrayAdapter<>(requireContext(),
+        spMonth.setAdapter(new ArrayAdapter<String>(requireContext(),
                 android.R.layout.simple_spinner_dropdown_item, monthNames));
         spMonth.setSelection(YearMonth.now().getMonthValue() - 1);
         spMonth.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
@@ -946,9 +989,10 @@ public class SettingsFragment extends Fragment {
             }
         }
     }
+
     private void updateLicenseStatusUi() {
         if (binding == null) return;
-        String versionName = "2.2.11";
+        String versionName = "2.3.0";
         try {
             android.content.pm.PackageInfo pInfo = requireContext()
                     .getPackageManager()
@@ -975,6 +1019,7 @@ public class SettingsFragment extends Fragment {
         if (raw.isEmpty()) return fallback;
         return Double.parseDouble(raw);
     }
+
     @Override
     public void onDestroyView() {
         super.onDestroyView();

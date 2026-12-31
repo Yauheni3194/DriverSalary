@@ -37,7 +37,6 @@ import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
 
-import by.kovalevskiy.driversalary.R;
 import by.kovalevskiy.driversalary.data.dao.AppDao;
 import by.kovalevskiy.driversalary.data.db.AppDatabase;
 import by.kovalevskiy.driversalary.data.entity.Salary;
@@ -55,6 +54,7 @@ public class SalaryFragment extends Fragment {
 
     private YearMonth selectedMonth = YearMonth.now();
     private String selectedCurrency = "BYN";
+    private boolean ignoreActiveTripForCurrentMonth = false;
     private SalaryService.SalaryBreakdown lastBreakdown;
     private List<SalaryHistoryFragment.PaymentRecord> currentMonthPayments = new ArrayList<SalaryHistoryFragment.PaymentRecord>();
     private boolean currentMonthClosed = false;
@@ -66,7 +66,6 @@ public class SalaryFragment extends Fragment {
         binding = FragmentSalaryBinding.inflate(inflater, container, false);
         return binding.getRoot();
     }
-
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
@@ -79,44 +78,52 @@ public class SalaryFragment extends Fragment {
         getParentFragmentManager().setFragmentResultListener(
                 "salary_history_changed",
                 getViewLifecycleOwner(),
-                (requestKey, result) -> syncSavedMonthStateFromDb()
+                (requestKey, result) -> {
+                    String openMonth = result.getString("open_month", "");
+                    if (!openMonth.isEmpty()) {
+                        try {
+                            selectedMonth = YearMonth.parse(openMonth);
+                            ignoreActiveTripForCurrentMonth = false;
+                            updateMonthLabel();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    refreshAllUi();
+                }
         );
 
         selectedCurrency = settingsManager.getSelectedSalaryCurrency();
-        syncCurrencyChipUi();
         updateMonthLabel();
+        updateCurrencyButtonLabel();
 
         binding.btnPrevSalaryMonth.setOnClickListener(v -> {
             selectedMonth = selectedMonth.minusMonths(1);
+            ignoreActiveTripForCurrentMonth = false;
             updateMonthLabel();
-            binding.cardSalaryResult.setVisibility(View.GONE);
+            runCalculation();
         });
 
         binding.btnNextSalaryMonth.setOnClickListener(v -> {
             selectedMonth = selectedMonth.plusMonths(1);
+            ignoreActiveTripForCurrentMonth = false;
             updateMonthLabel();
-            binding.cardSalaryResult.setVisibility(View.GONE);
+            runCalculation();
         });
 
         binding.btnPickSalaryMonth.setOnClickListener(v -> showYearMonthDialog());
+        binding.btnPickSalaryCurrency.setOnClickListener(v -> showCurrencyPickerDialog());
 
-        binding.chipGroupCurrency.setOnCheckedStateChangeListener((group, checkedIds) -> {
-            if (checkedIds.isEmpty()) return;
-            int id = checkedIds.get(0);
-            if (id == R.id.chip_curr_byn) selectedCurrency = "BYN";
-            else if (id == R.id.chip_curr_eur) selectedCurrency = "EUR";
-            else if (id == R.id.chip_curr_usd) selectedCurrency = "USD";
-            else if (id == R.id.chip_curr_rub) selectedCurrency = "RUB";
-
-            settingsManager.setSelectedSalaryCurrency(selectedCurrency);
-            checkRatesFreshnessAndPrompt();
-
-            if (binding.cardSalaryResult.getVisibility() == View.VISIBLE) {
-                runCalculation();
-            }
+        binding.btnCalcWithoutActiveTrip.setOnClickListener(v -> {
+            ignoreActiveTripForCurrentMonth = true;
+            runCalculation();
         });
 
-        binding.btnCalculateSalary.setOnClickListener(v -> runCalculation());
+        binding.btnDismissReopenedNotice.setOnClickListener(v -> {
+            settingsManager.clearAllReopenedMonths();
+            updateReopenedMonthsBanner();
+        });
+
+        binding.btnRecalculateNewRules.setOnClickListener(v -> confirmRecalculateWithNewRules());
 
         binding.btnOpenMonthTrips.setOnClickListener(v -> {
             MonthTripsBreakdownFragment frag = MonthTripsBreakdownFragment.newInstance(
@@ -127,49 +134,124 @@ public class SalaryFragment extends Fragment {
         });
 
         binding.btnAddMonthPayment.setOnClickListener(v -> showAddMonthPaymentDialog());
-
-        binding.btnSaveSalaryHistory.setOnClickListener(v -> {
-            if (lastBreakdown == null) return;
-            saveCurrentBreakdownAndPayments();
-            Toast.makeText(requireContext(), "Ведомость за " + formatMonthRu(selectedMonth) + " сохранена", Toast.LENGTH_SHORT).show();
-        });
-
         binding.btnShareSalaryReport.setOnClickListener(v -> {
-            if (lastBreakdown == null) return;
-            shareFullMonthReport();
+            if (lastBreakdown != null) shareFullMonthReport();
         });
-
-        binding.btnToggleCloseMonth.setOnClickListener(v -> {
-            if (lastBreakdown == null) return;
-            if (!currentMonthClosed) {
-                new MaterialAlertDialogBuilder(requireContext())
-                        .setTitle("Закрыть месяц?")
-                        .setMessage("Ведомость за " + formatMonthRu(selectedMonth) +
-                                " будет отмечена как закрытая (расчёт завершён, остаток долга обнуляется).")
-                        .setPositiveButton("Закрыть месяц", (d, w) -> {
-                            currentMonthClosed = true;
-                            saveCurrentBreakdownAndPayments();
-                            renderMonthPaymentsAndTotals();
-                            Toast.makeText(requireContext(), "Месяц закрыт ✓", Toast.LENGTH_SHORT).show();
-                        })
-                        .setNegativeButton("Отмена", null)
-                        .show();
-            } else {
-                currentMonthClosed = false;
-                saveCurrentBreakdownAndPayments();
-                renderMonthPaymentsAndTotals();
-                Toast.makeText(requireContext(), "Месяц снова открыт", Toast.LENGTH_SHORT).show();
-            }
-        });
-
+        binding.btnToggleCloseMonth.setOnClickListener(v -> toggleCloseMonth());
         binding.btnFormulaInfo.setOnClickListener(v -> showFormulaRulesDialog());
 
         binding.btnOpenSalaryHistory.setOnClickListener(v -> {
             SalaryHistoryFragment historyFragment = new SalaryHistoryFragment();
             historyFragment.show(getParentFragmentManager(), "salary_history");
         });
+
+        refreshAllUi();
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (binding != null && dao != null) {
+            refreshAllUi();
+        }
+    }
+
+    private void refreshAllUi() {
+        updateReopenedMonthsBanner();
+        runCalculation();
+    }
+
+    private void updateReopenedMonthsBanner() {
+        if (binding == null) return;
+        List<String> reopened = settingsManager.getReopenedClosedMonths();
+        if (reopened.isEmpty()) {
+            binding.cardReopenedMonthsNotice.setVisibility(View.GONE);
+            return;
+        }
+        List<String> names = new ArrayList<String>();
+        for (String ym : reopened) {
+            try {
+                names.add(formatMonthRu(YearMonth.parse(ym)));
+            } catch (Exception e) {
+                names.add(ym);
+            }
+        }
+        binding.tvReopenedMonthsText.setText(
+                "⚠️ Закрытые месяцы были открыты из-за изменения данных:\n" +
+                        String.join(", ", names) +
+                        "\nПроверьте расчёт и закройте их снова."
+        );
+        binding.cardReopenedMonthsNotice.setVisibility(View.VISIBLE);
+    }
+    private void updateCurrencyButtonLabel() {
+        if (binding != null) {
+            binding.btnPickSalaryCurrency.setText("Валюта ведомости: " + selectedCurrency + " ▼");
+        }
+    }
+
+    private void showCurrencyPickerDialog() {
+        final String[] currencies = {"BYN", "EUR", "USD", "RUB"};
+        int checkedIdx = 0;
+        for (int i = 0; i < currencies.length; i++) {
+            if (currencies[i].equalsIgnoreCase(selectedCurrency)) {
+                checkedIdx = i;
+                break;
+            }
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Валюта ведомости (пересчитает все открытые месяцы)")
+                .setSingleChoiceItems(currencies, checkedIdx, (dialog, which) -> {
+                    selectedCurrency = currencies[which];
+                    settingsManager.setSelectedSalaryCurrency(selectedCurrency);
+                    salaryService.convertAllOpenSalariesToCurrency(selectedCurrency);
+                    updateCurrencyButtonLabel();
+                    dialog.dismiss();
+                    checkRatesFreshnessAndPrompt();
+                    runCalculation();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void confirmRecalculateWithNewRules() {
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Пересчитать по текущим настройкам?")
+                .setMessage("Старые правила расчёта за " + formatMonthRu(selectedMonth) +
+                        " будут заменены на текущие из «Настроек».\n\nВернуть прежние ставки для этого месяца будет невозможно.")
+                .setPositiveButton("Пересчитать", (d, w) -> {
+                    salaryService.recalculateMonthWithCurrentSettings(selectedMonth.toString(), selectedCurrency);
+                    runCalculation();
+                    Toast.makeText(requireContext(), "Месяц пересчитан по текущим настройкам", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void toggleCloseMonth() {
+        if (lastBreakdown == null) return;
+        String ymStr = selectedMonth.toString();
+        if (!currentMonthClosed) {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("Закрыть месяц?")
+                    .setMessage("Ведомость за " + formatMonthRu(selectedMonth) +
+                            " будет отмечена как закрытая (расчёт завершён, остаток долга обнуляется).")
+                    .setPositiveButton("Закрыть месяц", (d, w) -> {
+                        currentMonthClosed = true;
+                        settingsManager.clearReopenedMonth(ymStr);
+                        saveCurrentBreakdownAndPayments();
+                        updateReopenedMonthsBanner();
+                        renderMonthPaymentsAndTotals();
+                        Toast.makeText(requireContext(), "Месяц закрыт ✓", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+        } else {
+            currentMonthClosed = false;
+            saveCurrentBreakdownAndPayments();
+            renderMonthPaymentsAndTotals();
+            Toast.makeText(requireContext(), "Месяц снова открыт", Toast.LENGTH_SHORT).show();
+        }
+    }
     private void checkRatesFreshnessAndPrompt() {
         if (binding == null) return;
         String lastLabel = settingsManager.getRatesLastUpdated();
@@ -202,7 +284,8 @@ public class SalaryFragment extends Fragment {
                         public void onSuccess(double eur, double usd, double rubPer100) {
                             if (!isAdded()) return;
                             Toast.makeText(requireContext(), "Курсы НБРБ обновлены ✓", Toast.LENGTH_SHORT).show();
-                            if (binding != null && binding.cardSalaryResult.getVisibility() == View.VISIBLE) {
+                            salaryService.convertAllOpenSalariesToCurrency(selectedCurrency);
+                            if (binding != null) {
                                 runCalculation();
                             }
                         }
@@ -215,23 +298,6 @@ public class SalaryFragment extends Fragment {
                     });
                 })
                 .show();
-    }
-
-    private void syncCurrencyChipUi() {
-        switch (selectedCurrency) {
-            case "EUR":
-                binding.chipCurrEur.setChecked(true);
-                break;
-            case "USD":
-                binding.chipCurrUsd.setChecked(true);
-                break;
-            case "RUB":
-                binding.chipCurrRub.setChecked(true);
-                break;
-            default:
-                binding.chipCurrByn.setChecked(true);
-                break;
-        }
     }
 
     private void updateMonthLabel() {
@@ -259,31 +325,51 @@ public class SalaryFragment extends Fragment {
                             .setTitle("Выберите месяц (" + year + ")")
                             .setItems(months, (d2, monthIdx) -> {
                                 selectedMonth = YearMonth.of(year, monthIdx + 1);
+                                ignoreActiveTripForCurrentMonth = false;
                                 updateMonthLabel();
-                                binding.cardSalaryResult.setVisibility(View.GONE);
+                                runCalculation();
                             })
                             .show();
                 })
                 .show();
     }
-
     private void runCalculation() {
         try {
             String ymStr = selectedMonth.toString();
-            lastBreakdown = salaryService.calculateForMonth(ymStr, selectedCurrency);
-
             Salary saved = dao.getSalaryByMonth(ymStr);
+
+            if (saved != null && saved.currency != null && !saved.currency.isEmpty()) {
+                selectedCurrency = saved.currency;
+            } else {
+                selectedCurrency = settingsManager.getSelectedSalaryCurrency();
+            }
+            updateCurrencyButtonLabel();
+
+            lastBreakdown = salaryService.calculateForMonth(
+                    ymStr,
+                    selectedCurrency,
+                    ignoreActiveTripForCurrentMonth,
+                    null
+            );
+
+            binding.layoutActiveTripPlaceholder.setVisibility(View.GONE);
+            binding.cardSalaryResult.setVisibility(View.VISIBLE);
+            binding.tvPreliminaryCalcBanner.setVisibility(
+                    ignoreActiveTripForCurrentMonth ? View.VISIBLE : View.GONE
+            );
+
             if (saved != null) {
                 currentMonthPayments = SalaryHistoryFragment.parsePayments(saved.paymentsJson);
                 currentMonthClosed = saved.isClosed;
+                boolean hasDifferentRules = settingsManager.isSnapshotDifferentFromCurrent(saved.rulesSnapshotJson);
+                binding.btnRecalculateNewRules.setVisibility(hasDifferentRules ? View.VISIBLE : View.GONE);
             } else {
                 currentMonthPayments = new ArrayList<SalaryHistoryFragment.PaymentRecord>();
                 currentMonthClosed = false;
+                binding.btnRecalculateNewRules.setVisibility(View.GONE);
             }
 
-            binding.cardSalaryResult.setVisibility(View.VISIBLE);
             binding.tvSalaryResultTitle.setText("Ведомость за " + formatMonthRu(selectedMonth) + " (рейсов: " + lastBreakdown.tripsCount + ")");
-
             renderBreakdownCells(lastBreakdown);
 
             if (lastBreakdown.tripReports.isEmpty()) {
@@ -295,11 +381,10 @@ public class SalaryFragment extends Fragment {
 
             renderMonthPaymentsAndTotals();
         } catch (IllegalStateException ex) {
-            new MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("Расчёт невозможен")
-                    .setMessage(ex.getMessage())
-                    .setPositiveButton("Понятно", null)
-                    .show();
+            lastBreakdown = null;
+            binding.cardSalaryResult.setVisibility(View.GONE);
+            binding.layoutActiveTripPlaceholder.setVisibility(View.VISIBLE);
+            binding.tvActiveTripPlaceholderMsg.setText(ex.getMessage());
         }
     }
 
@@ -535,29 +620,6 @@ public class SalaryFragment extends Fragment {
                     .show();
         });
     }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        if (binding != null && dao != null) {
-            syncSavedMonthStateFromDb();
-        }
-    }
-
-    private void syncSavedMonthStateFromDb() {
-        if (binding == null || dao == null || lastBreakdown == null) return;
-        if (binding.cardSalaryResult.getVisibility() != View.VISIBLE) return;
-
-        Salary saved = dao.getSalaryByMonth(selectedMonth.toString());
-        if (saved != null) {
-            currentMonthPayments = SalaryHistoryFragment.parsePayments(saved.paymentsJson);
-            currentMonthClosed = saved.isClosed;
-        } else {
-            currentMonthPayments = new ArrayList<SalaryHistoryFragment.PaymentRecord>();
-            currentMonthClosed = false;
-        }
-        renderMonthPaymentsAndTotals();
-    }
     private void renderMonthPaymentsAndTotals() {
         if (lastBreakdown == null) return;
 
@@ -614,12 +676,14 @@ public class SalaryFragment extends Fragment {
             row.addView(btnRemove);
             container.addView(row);
         }
+
         long accrued = lastBreakdown.totalKopecks;
         long remaining = accrued - totalPaidInSelectedCur;
         binding.tvSalaryAccruedSub.setText(String.format(Locale.US,
                 "Начислено за месяц: %.2f %s", accrued / 100.0, selectedCurrency));
         binding.tvSalaryPaidSub.setText(String.format(Locale.US,
                 "Выплачено бухгалтером: −%.2f %s", totalPaidInSelectedCur / 100.0, selectedCurrency));
+
         if (currentMonthClosed) {
             binding.tvSalaryTotal.setText("МЕСЯЦ ЗАКРЫТ ✓");
             binding.tvSalaryTotal.setTextColor(Color.parseColor("#2E7D32"));
@@ -635,6 +699,7 @@ public class SalaryFragment extends Fragment {
             binding.btnToggleCloseMonth.setStrokeColor(android.content.res.ColorStateList.valueOf(Color.parseColor("#2E7D32")));
         }
     }
+
     private void saveCurrentBreakdownAndPayments() {
         if (lastBreakdown == null) return;
         salaryService.saveBreakdownToHistory(lastBreakdown);
@@ -645,6 +710,7 @@ public class SalaryFragment extends Fragment {
             dao.saveSalary(saved);
         }
     }
+
     private void shareFullMonthReport() {
         String title = formatMonthRu(selectedMonth);
         String baseReport = SalaryService.buildShareableReportText(lastBreakdown, title);
@@ -667,23 +733,28 @@ public class SalaryFragment extends Fragment {
         startActivity(Intent.createChooser(sendIntent, "Отправить отчёт через..."));
     }
     private void showFormulaRulesDialog() {
+        Salary saved = dao.getSalaryByMonth(selectedMonth.toString());
+        SettingsManager.CalculationRulesSnapshot rules = (saved != null && saved.rulesSnapshotJson != null && !saved.rulesSnapshotJson.trim().isEmpty())
+                ? settingsManager.parseRulesSnapshot(saved.rulesSnapshotJson)
+                : settingsManager.getCurrentRulesSnapshot();
+
         StringBuilder sb = new StringBuilder();
-        sb.append("Актуальные параметры расчёта из Настроек:\n\n");
-        if (settingsManager.isDistanceEnabled() && settingsManager.getTariffPerKmKopecks() > 0) {
+        sb.append("Правила расчёта для ").append(formatMonthRu(selectedMonth)).append(":\n\n");
+        if (rules.distanceEnabled && rules.tariffKmKopecks > 0) {
             sb.append(String.format(Locale.US, "• Пробег: %.2f %s за 1 км\n",
-                    settingsManager.getTariffPerKmKopecks() / 100.0, settingsManager.getTariffPerKmCurrency()));
+                    rules.tariffKmKopecks / 100.0, rules.tariffKmCurrency));
         } else {
             sb.append("• Пробег: отключено\n");
         }
-        if (settingsManager.isIdleEnabled() && settingsManager.getIdleRateKopecks() > 0) {
-            int freeIdle = settingsManager.getFreeIdleDays();
+        if (rules.idleEnabled && rules.idleRateKopecks > 0) {
+            int freeIdle = rules.freeIdleDays;
             String idleStart = (freeIdle <= 0) ? "с 1-го дня" : ("с " + (freeIdle + 1) + "-го дня, беспл.: " + freeIdle);
             sb.append(String.format(Locale.US, "• Простой: %.2f %s / день (%s)\n",
-                    settingsManager.getIdleRateKopecks() / 100.0, settingsManager.getIdleRateCurrency(), idleStart));
+                    rules.idleRateKopecks / 100.0, rules.idleRateCurrency, idleStart));
         } else {
             sb.append("• Простой: отключено\n");
         }
-        List<SettingsManager.CountryRate> countries = settingsManager.getAllCountryRates();
+        List<SettingsManager.CountryRate> countries = rules.countryRates;
         if (!countries.isEmpty()) {
             sb.append("\n• Суточные по странам:\n");
             for (SettingsManager.CountryRate r : countries) {
@@ -693,9 +764,9 @@ public class SalaryFragment extends Fragment {
         } else {
             sb.append("\n• Суточные по странам: не настроены\n");
         }
-        List<SettingsManager.CustomFormulaRule> rules = settingsManager.getCustomFormulaRules();
+        List<SettingsManager.CustomFormulaRule> customRules = rules.customRules;
         boolean hasActiveRules = false;
-        for (SettingsManager.CustomFormulaRule rule : rules) {
+        for (SettingsManager.CustomFormulaRule rule : customRules) {
             if (!rule.isEnabled || rule.value == 0) continue;
             if (!hasActiveRules) {
                 sb.append("\n• Включённые пункты конструктора:\n");
@@ -703,7 +774,7 @@ public class SalaryFragment extends Fragment {
             }
             String sign = rule.isAddition ? "+" : "−";
             if ("PERCENT".equals(rule.type)) {
-                String baseDesc = resolvePercentBaseLabel(rule.percentBase, rules);
+                String baseDesc = resolvePercentBaseLabel(rule.percentBase, customRules);
                 sb.append(String.format(Locale.US, "   — %s: %s%.2f%% (%s)\n",
                         rule.name, sign, rule.value, baseDesc));
             } else {
@@ -716,7 +787,7 @@ public class SalaryFragment extends Fragment {
         sb.append("   — Обычные чеки и доплаты прибавляются (+), штрафы вычитаются (−)\n");
         sb.append("\nВсе суммы пересчитываются в валюту ведомости (").append(selectedCurrency).append(").");
         new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Актуальные правила расчёта")
+                .setTitle("Правила расчёта")
                 .setMessage(sb.toString())
                 .setPositiveButton("Понятно", null)
                 .show();

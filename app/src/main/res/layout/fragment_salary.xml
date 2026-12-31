@@ -17,7 +17,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
+            android:layout_marginBottom="8dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -37,7 +37,65 @@
                 android:text="Правила расчёта" />
         </LinearLayout>
 
-        <!-- Выбор месяца и валюты -->
+        <!-- Кнопка перехода в Историю зарплат (сразу под шапкой) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_open_salary_history"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="12dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="История зарплат"
+            android:textColor="#0D47A1"
+            android:textStyle="bold"
+            app:backgroundTint="#E3F2FD"
+            app:cornerRadius="12dp" />
+
+        <!-- Уведомление о закрытых месяцах, которые открылись после правок -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_reopened_months_notice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:visibility="gone"
+            app:cardBackgroundColor="#FFF8E1"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="1dp"
+            app:strokeColor="#FFB300"
+            app:strokeWidth="1.5dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/tv_reopened_months_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="⚠️ Закрытые месяцы были открыты из-за изменения данных:"
+                    android:textColor="#E65100"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_dismiss_reopened_notice"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginTop="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Проверено ✓"
+                    android:textColor="#E65100"
+                    android:textSize="12.5sp"
+                    app:strokeColor="#FFB300" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Выбор месяца и компактная кнопка валюты -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -89,7 +147,7 @@
                         android:layout_height="44dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:padding="0dp"
+                        :padding="0dp"
                         android:text="▶"
                         android:textColor="#1565C0"
                         android:textStyle="bold"
@@ -97,67 +155,56 @@
                         app:strokeColor="#90CAF9" />
                 </LinearLayout>
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:layout_marginBottom="4dp"
-                    android:text="Валюта ведомости:"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/chip_group_currency"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:selectionRequired="true"
-                    app:singleSelection="true">
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chip_curr_byn"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true"
-                        android:text="BYN" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chip_curr_eur"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="EUR" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chip_curr_usd"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="USD" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chip_curr_rub"
-                        style="@style/Widget.Material3.Chip.Filter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="RUB" />
-                </com.google.android.material.chip.ChipGroup>
-
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_calculate_salary"
+                    android:id="@+id/btn_pick_salary_currency"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="42dp"
                     android:layout_marginTop="10dp"
-                    android:text="Рассчитать за выбранный месяц" />
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Валюта ведомости: BYN ▼"
+                    android:textColor="#1565C0"
+                    android:textStyle="bold"
+                    app:cornerRadius="10dp"
+                    app:strokeColor="#90CAF9" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Заглушка по центру при наличии незавершённого рейса -->
+        <LinearLayout
+            android:id="@+id/layout_active_trip_placeholder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginVertical="16dp"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_active_trip_placeholder_msg"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="У вас есть активный рейс. Завершите его, чтобы увидеть расчёт за этот месяц."
+                android:textColor="#616161"
+                android:textSize="14.5sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_calc_without_active_trip"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Посмотреть расчёт без активного рейса" />
+        </LinearLayout>
         <!-- Результат расчёта -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/card_salary_result"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
+            android:layout_marginBottom="24dp"
             android:visibility="gone"
             app:cardCornerRadius="12dp"
             app:cardElevation="3dp">
@@ -169,6 +216,19 @@
                 android:padding="16dp">
 
                 <TextView
+                    android:id="@+id/tv_preliminary_calc_banner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:background="#FFF3E0"
+                    android:padding="8dp"
+                    android:text="⚠️ Предварительный расчёт (без активного рейса)"
+                    android:textColor="#E65100"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/tv_salary_result_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -176,6 +236,18 @@
                     android:text="Ведомость за Декабрь 2026"
                     android:textSize="18sp"
                     android:textStyle="bold" />
+
+                <!-- Кнопка пересчёта старого месяца по новым настройкам (сверху над начислениями) -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_recalculate_new_rules"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:text="🔄 Пересчитать по текущим настройкам"
+                    android:textColor="#E65100"
+                    android:visibility="gone"
+                    app:strokeColor="#FFB74D" />
 
                 <!-- Ячейки начислений и вычетов по статьям -->
                 <LinearLayout
@@ -201,6 +273,7 @@
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
                     android:background="#E0E0E0" />
+
                 <!-- Блок выплат от бухгалтера за этот месяц -->
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -279,28 +352,12 @@
                     android:textSize="20sp"
                     android:textStyle="bold" />
 
-                <LinearLayout
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btn_share_salary_report"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_save_salary_history"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Сохранить в историю" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_share_salary_report"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:text="📤 Отправить отчёт" />
-                </LinearLayout>
+                    android:text="📤 Отправить отчёт" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_toggle_close_month"
@@ -314,13 +371,6 @@
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_open_salary_history"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="24dp"
-            android:text="История зарплат и выплат (по годам)" />
 
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

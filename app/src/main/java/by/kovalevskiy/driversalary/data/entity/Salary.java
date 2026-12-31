@@ -27,4 +27,5 @@ public class Salary {
     public String detailsText;         // Полная детализация расчёта (страны, конструктор, курсы, чеки)
     public String paymentsJson;        // JSON переводов от бухгалтера за этот месяц
     public boolean isClosed;           // true = Месяц закрыт водителем
+    public String rulesSnapshotJson;   // JSON-снимок правил расчёта, закреплённый за этим месяцем
 }

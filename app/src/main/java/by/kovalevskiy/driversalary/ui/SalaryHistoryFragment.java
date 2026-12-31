@@ -74,7 +74,6 @@ public class SalaryHistoryFragment extends DialogFragment {
     private List<Salary> yearMatchedSalaries = new ArrayList<Salary>();
     private List<Salary> filteredSalaries = new ArrayList<Salary>();
 
-
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -91,6 +90,7 @@ public class SalaryHistoryFragment extends DialogFragment {
         outState.putString("history_year_filter", selectedYearFilter);
         outState.putString("history_status_filter", selectedStatusFilter);
     }
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -107,6 +107,8 @@ public class SalaryHistoryFragment extends DialogFragment {
         dao = db.appDao();
         settingsManager = new SettingsManager(requireContext());
         salaryService = new SalaryService(dao, settingsManager);
+        selectedYearFilter = settingsManager.getHistoryYearFilter(selectedYearFilter);
+        selectedStatusFilter = settingsManager.getHistoryStatusFilter();
 
         binding.btnHistoryBack.setOnClickListener(v -> dismiss());
 
@@ -155,6 +157,7 @@ public class SalaryHistoryFragment extends DialogFragment {
                 .setTitle("Выберите период")
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                     selectedYearFilter = codes.get(which);
+                    settingsManager.setHistoryYearFilter(selectedYearFilter);
                     updateYearFilterButtonText();
                     loadHistory();
                 })
@@ -169,11 +172,13 @@ public class SalaryHistoryFragment extends DialogFragment {
                 .setTitle("Фильтр по статусу")
                 .setItems(labels, (dialog, which) -> {
                     selectedStatusFilter = codes[which];
+                    settingsManager.setHistoryStatusFilter(selectedStatusFilter);
                     updateStatusFilterButtonText();
                     loadHistory();
                 })
                 .show();
     }
+
     private void loadHistory() {
         List<Salary> all = dao.getAllSalaries();
         yearMatchedSalaries.clear();
@@ -248,7 +253,6 @@ public class SalaryHistoryFragment extends DialogFragment {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(outerPad, outerPad, outerPad, (int) (4 * density));
 
-        // 1. Плашка закрытых месяцев (#F1F8E9)
         LinearLayout closedBox = new LinearLayout(requireContext());
         closedBox.setOrientation(LinearLayout.VERTICAL);
         closedBox.setPadding(cardPad, cardPad, cardPad, cardPad);
@@ -276,7 +280,6 @@ public class SalaryHistoryFragment extends DialogFragment {
         closedBox.addView(tvClosedBody);
         root.addView(closedBox);
 
-        // 2. Плашка открытых месяцев (#F0F7FF), если они есть
         if (!openMonthNames.isEmpty()) {
             LinearLayout openBox = new LinearLayout(requireContext());
             openBox.setOrientation(LinearLayout.VERTICAL);
@@ -348,6 +351,9 @@ public class SalaryHistoryFragment extends DialogFragment {
             int btnHeight = (int) (42 * density);
             int btnPadH = (int) (6 * density);
 
+            List<String> reopenedMonths = settingsManager.getReopenedClosedMonths();
+            boolean isReopened = (!s.isClosed && s.month != null && reopenedMonths.contains(s.month));
+
             LinearLayout wrapper = new LinearLayout(requireContext());
             wrapper.setOrientation(LinearLayout.VERTICAL);
             int marginSide = (int) (2 * density);
@@ -374,16 +380,30 @@ public class SalaryHistoryFragment extends DialogFragment {
 
             TextView tvMonth = new TextView(requireContext());
             tvMonth.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            tvMonth.setText(formatMonthTitle(s.month));
+            tvMonth.setText(formatMonthTitle(s.month) + " →");
             tvMonth.setTextSize(17f);
             tvMonth.setTypeface(null, Typeface.BOLD);
-            tvMonth.setTextColor(Color.parseColor("#212121"));
+            if (s.isClosed) {
+                tvMonth.setTextColor(Color.parseColor("#1B5E20"));
+            } else if (isReopened) {
+                tvMonth.setTextColor(Color.parseColor("#BF360C"));
+            } else {
+                tvMonth.setTextColor(Color.parseColor("#E65100"));
+            }
+            tvMonth.setOnClickListener(v -> {
+                if (s.month != null && !s.month.isEmpty()) {
+                    Bundle res = new Bundle();
+                    res.putString("open_month", s.month);
+                    getParentFragmentManager().setFragmentResult("salary_history_changed", res);
+                }
+                dismiss();
+            });
 
             TextView tvStatus = new TextView(requireContext());
-            int badgePadH = (int) (8 * density);
-            int badgePadV = (int) (3 * density);
+            int badgePadH = (int) (10 * density);
+            int badgePadV = (int) (5 * density);
             tvStatus.setPadding(badgePadH, badgePadV, badgePadH, badgePadV);
-            tvStatus.setTextSize(11.5f);
+            tvStatus.setTextSize(12f);
             tvStatus.setTypeface(null, Typeface.BOLD);
 
             GradientDrawable badgeBg = new GradientDrawable();
@@ -392,12 +412,20 @@ public class SalaryHistoryFragment extends DialogFragment {
                 tvStatus.setText("ЗАКРЫТ ✓");
                 tvStatus.setTextColor(Color.parseColor("#1B5E20"));
                 badgeBg.setColor(Color.parseColor("#C8E6C9"));
+                badgeBg.setStroke((int) density, Color.parseColor("#66BB6A"));
+            } else if (isReopened) {
+                tvStatus.setText("ОТКРЫТ (ИЗМЕНЁН) ⚠️");
+                tvStatus.setTextColor(Color.parseColor("#BF360C"));
+                badgeBg.setColor(Color.parseColor("#FFCC80"));
+                badgeBg.setStroke((int) density, Color.parseColor("#EF6C00"));
             } else {
                 tvStatus.setText("ОТКРЫТ");
                 tvStatus.setTextColor(Color.parseColor("#E65100"));
                 badgeBg.setColor(Color.parseColor("#FFE0B2"));
+                badgeBg.setStroke((int) density, Color.parseColor("#FFB300"));
             }
             tvStatus.setBackground(badgeBg);
+            tvStatus.setOnClickListener(v -> showToggleStatusDialog(s));
 
             topRow.addView(tvMonth);
             topRow.addView(tvStatus);
@@ -415,31 +443,6 @@ public class SalaryHistoryFragment extends DialogFragment {
                 tvClosedPaid.setPadding(0, (int) (8 * density), 0, (int) (10 * density));
                 card.addView(tvClosedPaid);
 
-                LinearLayout btnRow = new LinearLayout(requireContext());
-                btnRow.setOrientation(LinearLayout.HORIZONTAL);
-                btnRow.setGravity(Gravity.CENTER_VERTICAL);
-
-                MaterialButton btnReopen = new MaterialButton(requireContext(), null,
-                        com.google.android.material.R.attr.materialButtonOutlinedStyle);
-                btnReopen.setText("Открыть месяц");
-                btnReopen.setTextSize(13f);
-                btnReopen.setMaxLines(1);
-                btnReopen.setInsetTop(0);
-                btnReopen.setInsetBottom(0);
-                btnReopen.setPadding(btnPadH, 0, btnPadH, 0);
-                btnReopen.setTextColor(Color.parseColor("#2E7D32"));
-                btnReopen.setStrokeColor(android.content.res.ColorStateList.valueOf(Color.parseColor("#66BB6A")));
-                btnReopen.setLayoutParams(new LinearLayout.LayoutParams(0, btnHeight, 1f));
-                btnReopen.setOnClickListener(v -> {
-                    s.isClosed = false;
-                    dao.saveSalary(s);
-                    loadHistory();
-                    Toast.makeText(requireContext(), "Месяц снова открыт", Toast.LENGTH_SHORT).show();
-                });
-
-                View spacer = new View(requireContext());
-                spacer.setLayoutParams(new LinearLayout.LayoutParams((int) (8 * density), 1));
-
                 MaterialButton btnDetails = new MaterialButton(requireContext(), null,
                         com.google.android.material.R.attr.materialButtonOutlinedStyle);
                 btnDetails.setText("Детали и отчёт");
@@ -450,13 +453,10 @@ public class SalaryHistoryFragment extends DialogFragment {
                 btnDetails.setPadding(btnPadH, 0, btnPadH, 0);
                 btnDetails.setTextColor(Color.parseColor("#2E7D32"));
                 btnDetails.setStrokeColor(android.content.res.ColorStateList.valueOf(Color.parseColor("#66BB6A")));
-                btnDetails.setLayoutParams(new LinearLayout.LayoutParams(0, btnHeight, 1f));
+                btnDetails.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, btnHeight));
                 btnDetails.setOnClickListener(v -> showSalaryActionsDialog(s));
-
-                btnRow.addView(btnReopen);
-                btnRow.addView(spacer);
-                btnRow.addView(btnDetails);
-                card.addView(btnRow);
+                card.addView(btnDetails);
             } else {
                 long remaining = s.totalAmount - paid;
 
@@ -513,6 +513,35 @@ public class SalaryHistoryFragment extends DialogFragment {
         }
     }
 
+    private void showToggleStatusDialog(Salary s) {
+        String title = formatMonthTitle(s.month);
+        if (!s.isClosed) {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("Закрыть месяц " + title + "?")
+                    .setMessage("Ведомость будет отмечена как закрытая (расчёт завершён).")
+                    .setPositiveButton("Закрыть", (d, w) -> {
+                        s.isClosed = true;
+                        dao.saveSalary(s);
+                        settingsManager.clearReopenedMonth(s.month);
+                        loadHistory();
+                        Toast.makeText(requireContext(), "Месяц закрыт ✓", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+        } else {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("Открыть месяц " + title + "?")
+                    .setMessage("Месяц уже был закрыт. Открыть его снова?")
+                    .setPositiveButton("Открыть", (d, w) -> {
+                        s.isClosed = false;
+                        dao.saveSalary(s);
+                        loadHistory();
+                        Toast.makeText(requireContext(), "Месяц снова открыт", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+        }
+    }
     private void showAddPaymentDialog(Salary s) {
         String sCur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
@@ -669,7 +698,6 @@ public class SalaryHistoryFragment extends DialogFragment {
                     .show();
         });
     }
-
     private void showSalaryActionsDialog(Salary s) {
         String cur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
         List<PaymentRecord> payments = parsePayments(s.paymentsJson);
@@ -714,7 +742,7 @@ public class SalaryHistoryFragment extends DialogFragment {
         tvInfo.setPadding(0, 0, 0, (int) (14 * density));
         container.addView(tvInfo);
 
-        androidx.appcompat.app.AlertDialog[] dialogHolder = new androidx.appcompat.app.AlertDialog[1];
+        final androidx.appcompat.app.AlertDialog[] dialogHolder = new androidx.appcompat.app.AlertDialog[1];
 
         MaterialButton btnShare = new MaterialButton(requireContext());
         btnShare.setText("📤 Отправить отчёт бухгалтеру");
@@ -723,35 +751,6 @@ public class SalaryHistoryFragment extends DialogFragment {
             shareHistorySalaryReport(s);
         });
         container.addView(btnShare);
-
-        if (!s.isClosed) {
-            if (!payments.isEmpty()) {
-                MaterialButton btnDelLastPay = new MaterialButton(requireContext(), null,
-                        com.google.android.material.R.attr.materialButtonOutlinedStyle);
-                btnDelLastPay.setText("Удалить последнюю выплату");
-                btnDelLastPay.setOnClickListener(v -> {
-                    payments.remove(payments.size() - 1);
-                    s.paymentsJson = serializePayments(payments);
-                    dao.saveSalary(s);
-                    if (dialogHolder[0] != null) dialogHolder[0].dismiss();
-                    loadHistory();
-                    Toast.makeText(requireContext(), "Последняя выплата удалена", Toast.LENGTH_SHORT).show();
-                });
-                container.addView(btnDelLastPay);
-            }
-
-            MaterialButton btnCloseMonth = new MaterialButton(requireContext(), null,
-                    com.google.android.material.R.attr.materialButtonTonalStyle);
-            btnCloseMonth.setText("🔒 Закрыть месяц");
-            btnCloseMonth.setOnClickListener(v -> {
-                s.isClosed = true;
-                dao.saveSalary(s);
-                if (dialogHolder[0] != null) dialogHolder[0].dismiss();
-                loadHistory();
-                Toast.makeText(requireContext(), "Месяц закрыт ✓", Toast.LENGTH_SHORT).show();
-            });
-            container.addView(btnCloseMonth);
-        }
 
         MaterialButton btnDeleteSalary = new MaterialButton(requireContext(), null,
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
@@ -762,6 +761,7 @@ public class SalaryHistoryFragment extends DialogFragment {
                     .setTitle("Удалить ведомость?")
                     .setMessage("Ведомость за " + formatMonthTitle(s.month) + " и все записанные в ней выплаты будут удалены.")
                     .setPositiveButton("Удалить", (d2, w2) -> {
+                        settingsManager.clearReopenedMonth(s.month);
                         dao.deleteSalary(s);
                         if (dialogHolder[0] != null) dialogHolder[0].dismiss();
                         loadHistory();
@@ -780,7 +780,6 @@ public class SalaryHistoryFragment extends DialogFragment {
                 .setPositiveButton("Закрыть окно", null)
                 .show();
     }
-
     private void shareHistorySalaryReport(Salary s) {
         String title = formatMonthTitle(s.month);
         String cur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
@@ -789,7 +788,11 @@ public class SalaryHistoryFragment extends DialogFragment {
 
         String baseReport;
         try {
-            SalaryService.SalaryBreakdown fresh = salaryService.calculateForMonth(s.month, cur);
+            SettingsManager.CalculationRulesSnapshot rules =
+                    (s.rulesSnapshotJson != null && !s.rulesSnapshotJson.trim().isEmpty())
+                            ? settingsManager.parseRulesSnapshot(s.rulesSnapshotJson)
+                            : settingsManager.getCurrentRulesSnapshot();
+            SalaryService.SalaryBreakdown fresh = salaryService.calculateForMonth(s.month, cur, true, rules);
             baseReport = SalaryService.buildShareableReportText(fresh, title);
         } catch (Exception e) {
             StringBuilder fallback = new StringBuilder();
@@ -820,7 +823,6 @@ public class SalaryHistoryFragment extends DialogFragment {
         sendIntent.putExtra(Intent.EXTRA_TEXT, fullText);
         startActivity(Intent.createChooser(sendIntent, "Отправить отчёт через..."));
     }
-
     private long getTotalPaidKopecks(Salary s) {
         String targetCur = (s.currency == null || s.currency.isEmpty()) ? "BYN" : s.currency;
         long sum = 0L;

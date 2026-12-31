@@ -150,45 +150,64 @@ public class SalaryService {
     }
 
     public SalaryBreakdown calculateForMonth(String yearMonth, String targetCurrency) throws IllegalStateException {
-        Trip activeTrip = dao.getActiveTrip();
-        if (activeTrip != null && activeTrip.startDate != null && activeTrip.startDate.length() >= 7) {
-            YearMonth activeStartMonth = YearMonth.parse(activeTrip.startDate.substring(0, 7));
-            YearMonth targetMonth = YearMonth.parse(yearMonth);
+        return calculateForMonth(yearMonth, targetCurrency, false, null);
+    }
 
-            if (!targetMonth.isBefore(activeStartMonth)) {
-                throw new IllegalStateException(
-                        "Невозможно рассчитать зарплату за " + yearMonth + ":\n" +
-                                "у вас есть незавершённый рейс №" + activeTrip.getDisplayNumber() +
-                                " (старт " + activeTrip.startDate + ").\n\n" +
-                                "Сначала завершите его во вкладке «Рейсы»."
-                );
+    public SalaryBreakdown calculateForMonth(
+            String yearMonth,
+            String targetCurrency,
+            boolean ignoreActiveTrip,
+            SettingsManager.CalculationRulesSnapshot customSnapshot
+    ) throws IllegalStateException {
+        if (!ignoreActiveTrip) {
+            Trip activeTrip = dao.getActiveTrip();
+            if (activeTrip != null && activeTrip.startDate != null && activeTrip.startDate.length() >= 7) {
+                YearMonth activeStartMonth = YearMonth.parse(activeTrip.startDate.substring(0, 7));
+                YearMonth targetMonth = YearMonth.parse(yearMonth);
+
+                if (!targetMonth.isBefore(activeStartMonth)) {
+                    throw new IllegalStateException(
+                            "У вас есть активный рейс №" + activeTrip.getDisplayNumber() +
+                                    " (старт " + activeTrip.startDate + ").\n" +
+                                    "Завершите его, чтобы увидеть полный расчёт за этот месяц."
+                    );
+                }
             }
         }
 
         List<Trip> trips = dao.getCompletedTripsByMonth(yearMonth);
         List<Receipt> receipts = dao.getReceiptsByTripMonth(yearMonth);
-        return calculateInternal(trips, receipts, yearMonth, yearMonth, targetCurrency, true);
+        SettingsManager.CalculationRulesSnapshot rules = (customSnapshot != null)
+                ? customSnapshot
+                : resolveSnapshotForMonth(yearMonth);
+
+        return calculateInternal(trips, receipts, yearMonth, yearMonth, targetCurrency, true, rules);
     }
 
     public SalaryBreakdown calculateForSingleTrip(Trip trip, String targetCurrency) {
         List<Receipt> receipts = dao.getReceiptsByTripId(trip.id);
+        SettingsManager.CalculationRulesSnapshot rules = settings.getCurrentRulesSnapshot();
+        if (trip.isCompleted && trip.endDate != null && trip.endDate.length() >= 7) {
+            rules = resolveSnapshotForMonth(trip.endDate.substring(0, 7));
+        }
         return calculateInternal(
                 Collections.singletonList(trip),
                 receipts,
                 "Рейс №" + trip.getDisplayNumber(),
                 null,
                 targetCurrency,
-                false
+                false,
+                rules
         );
     }
-
     private SalaryBreakdown calculateInternal(
             List<Trip> trips,
             List<Receipt> receipts,
             String periodTitle,
             String monthKey,
             String targetCurrency,
-            boolean isMonthlyCalc
+            boolean isMonthlyCalc,
+            SettingsManager.CalculationRulesSnapshot rules
     ) {
         String cur = (targetCurrency == null || targetCurrency.isEmpty()) ? "BYN" : targetCurrency.toUpperCase(Locale.US);
 
@@ -198,12 +217,12 @@ public class SalaryService {
         res.targetCurrency = cur;
         res.tripsCount = trips.size();
 
-        int freeIdleDays = settings.getFreeIdleDays();
-        long tariffKmKopecks = settings.isDistanceEnabled() ? settings.getTariffPerKmKopecks() : 0L;
-        String tariffKmCur = settings.getTariffPerKmCurrency();
+        int freeIdleDays = rules.freeIdleDays;
+        long tariffKmKopecks = rules.distanceEnabled ? rules.tariffKmKopecks : 0L;
+        String tariffKmCur = rules.tariffKmCurrency;
 
-        long idleRateKopecks = settings.isIdleEnabled() ? settings.getIdleRateKopecks() : 0L;
-        String idleRateCur = settings.getIdleRateCurrency();
+        long idleRateKopecks = rules.idleEnabled ? rules.idleRateKopecks : 0L;
+        String idleRateCur = rules.idleRateCurrency;
 
         Map<String, Integer> countryDaysMap = new LinkedHashMap<String, Integer>();
         Map<Long, String> tripNumberMap = new LinkedHashMap<Long, String>();
@@ -233,18 +252,18 @@ public class SalaryService {
                 String key = leg.country.trim() + "|" + legCur;
                 countryDaysMap.put(key, countryDaysMap.getOrDefault(key, 0) + leg.days);
 
-                long rateInLegCur = settings.getCountryDailyRate(leg.country, legCur);
-                tripDailyTarget += settings.convertKopecks(leg.days * rateInLegCur, legCur, cur);
+                long rateInLegCur = rules.getCountryDailyRate(leg.country, legCur);
+                tripDailyTarget += rules.convertKopecks(leg.days * rateInLegCur, legCur, cur);
 
                 if (routeSb.length() > 0) routeSb.append(" → ");
                 routeSb.append(leg.country).append(" (").append(leg.days).append(" дн.)");
             }
 
             long tripDistTarget = tariffKmKopecks > 0
-                    ? settings.convertKopecks(dist * tariffKmKopecks, tariffKmCur, cur)
+                    ? rules.convertKopecks(dist * tariffKmKopecks, tariffKmCur, cur)
                     : 0L;
             long tripIdleTarget = (paidIdle > 0 && idleRateKopecks > 0)
-                    ? settings.convertKopecks(paidIdle * idleRateKopecks, idleRateCur, cur)
+                    ? rules.convertKopecks(paidIdle * idleRateKopecks, idleRateCur, cur)
                     : 0L;
 
             long tripReceiptsTarget = 0L;
@@ -252,7 +271,7 @@ public class SalaryService {
             for (Receipt r : receipts) {
                 if (r.tripId == t.id) {
                     String rCur = (r.currency == null || r.currency.isEmpty()) ? "BYN" : r.currency;
-                    long conv = settings.convertKopecks(r.amount, rCur, cur);
+                    long conv = rules.convertKopecks(r.amount, rCur, cur);
                     if (r.entryType == Receipt.TYPE_BONUS) {
                         tripExtraOpsNetTarget += conv;
                     } else if (r.entryType == Receipt.TYPE_DEDUCTION) {
@@ -283,7 +302,7 @@ public class SalaryService {
         // 1. Пробег
         if (tariffKmKopecks > 0) {
             long distPayNative = res.totalDistance * tariffKmKopecks;
-            res.distancePayKopecks = settings.convertKopecks(distPayNative, tariffKmCur, cur);
+            res.distancePayKopecks = rules.convertKopecks(distPayNative, tariffKmCur, cur);
             runningTotalTarget += res.distancePayKopecks;
             String sub = String.format(Locale.US, "%d км × %.2f %s", res.totalDistance, tariffKmKopecks / 100.0, tariffKmCur);
             res.items.add(new BreakdownItem("Оплата за пробег", sub, res.distancePayKopecks, false));
@@ -296,9 +315,9 @@ public class SalaryService {
             String country = parts[0];
             String legCur = parts[1];
             int days = entry.getValue();
-            long rateInLegCur = settings.getCountryDailyRate(country, legCur);
+            long rateInLegCur = rules.getCountryDailyRate(country, legCur);
             long sumInLegCur = days * rateInLegCur;
-            long sumInTarget = settings.convertKopecks(sumInLegCur, legCur, cur);
+            long sumInTarget = rules.convertKopecks(sumInLegCur, legCur, cur);
             totalDailyTarget += sumInTarget;
             String sub = String.format(Locale.US, "%d дн. × %.2f %s", days, rateInLegCur / 100.0, legCur);
             res.items.add(new BreakdownItem("Суточные: " + country, sub, sumInTarget, false));
@@ -309,14 +328,14 @@ public class SalaryService {
         // 3. Простой
         if (res.paidIdleDays > 0 && idleRateKopecks > 0) {
             long idlePayNative = res.paidIdleDays * idleRateKopecks;
-            res.idlePayKopecks = settings.convertKopecks(idlePayNative, idleRateCur, cur);
+            res.idlePayKopecks = rules.convertKopecks(idlePayNative, idleRateCur, cur);
             runningTotalTarget += res.idlePayKopecks;
             String sub = String.format(Locale.US, "%d опл. дн. × %.2f %s", res.paidIdleDays, idleRateKopecks / 100.0, idleRateCur);
             res.items.add(new BreakdownItem("Оплата простоя", sub, res.idlePayKopecks, false));
         }
 
         // 4A. Включённые фиксированные и рейсовые пункты конструктора
-        List<SettingsManager.CustomFormulaRule> allRules = settings.getCustomFormulaRules();
+        List<SettingsManager.CustomFormulaRule> allRules = rules.customRules;
         Map<String, Long> ruleSignedKopecksMap = new LinkedHashMap<String, Long>();
         Map<String, String> ruleNameMap = new LinkedHashMap<String, String>();
 
@@ -338,7 +357,7 @@ public class SalaryService {
                 continue;
             }
 
-            long convertedRule = settings.convertKopecks(ruleNativeKopecks, rule.currency, cur);
+            long convertedRule = rules.convertKopecks(ruleNativeKopecks, rule.currency, cur);
             if (rule.isAddition) {
                 runningTotalTarget += convertedRule;
                 ruleSignedKopecksMap.put(rule.id, convertedRule);
@@ -394,6 +413,7 @@ public class SalaryService {
                 res.items.add(new BreakdownItem(rule.name, sub, percentAmount, true));
             }
         }
+
         // 5. Обычные чеки к компенсации + разовые доплаты и удержания по рейсам
         long totalReceiptsTarget = 0L;
         int regularReceiptsCount = 0;
@@ -405,7 +425,7 @@ public class SalaryService {
             } else {
                 regularReceiptsCount++;
                 String rCur = (r.currency == null || r.currency.isEmpty()) ? "BYN" : r.currency;
-                totalReceiptsTarget += settings.convertKopecks(r.amount, rCur, cur);
+                totalReceiptsTarget += rules.convertKopecks(r.amount, rCur, cur);
             }
         }
 
@@ -417,7 +437,7 @@ public class SalaryService {
 
         for (Receipt op : singleOperations) {
             String rCur = (op.currency == null || op.currency.isEmpty()) ? "BYN" : op.currency;
-            long convertedOp = settings.convertKopecks(op.amount, rCur, cur);
+            long convertedOp = rules.convertKopecks(op.amount, rCur, cur);
             boolean isDeduction = (op.entryType == Receipt.TYPE_DEDUCTION);
 
             String tripTag = "";
@@ -442,7 +462,16 @@ public class SalaryService {
         return res;
     }
 
-        public static String buildPlainDetailsSummary(SalaryBreakdown res) {
+        private SettingsManager.CalculationRulesSnapshot resolveSnapshotForMonth(String yearMonth) {
+        Salary existing = dao.getSalaryByMonth(yearMonth);
+        if (existing != null && existing.rulesSnapshotJson != null && !existing.rulesSnapshotJson.trim().isEmpty()) {
+            return settings.parseRulesSnapshot(existing.rulesSnapshotJson);
+        }
+        return settings.getCurrentRulesSnapshot();
+    }
+
+
+    public static String buildPlainDetailsSummary(SalaryBreakdown res) {
         StringBuilder sb = new StringBuilder();
         for (BreakdownItem item : res.items) {
             String sign = item.isDeduction ? "-" : "+";
@@ -565,15 +594,185 @@ public class SalaryService {
         salary.totalAmount = b.totalKopecks;
         salary.currency = b.targetCurrency;
         salary.detailsText = b.detailsText;
+
         if (existing != null) {
             salary.paymentsJson = existing.paymentsJson;
             salary.isClosed = existing.isClosed;
+            salary.rulesSnapshotJson = (existing.rulesSnapshotJson != null && !existing.rulesSnapshotJson.trim().isEmpty())
+                    ? existing.rulesSnapshotJson
+                    : settings.exportCalculationRulesSnapshotJson();
         } else {
             salary.paymentsJson = "[]";
             salary.isClosed = false;
+            salary.rulesSnapshotJson = settings.exportCalculationRulesSnapshotJson();
         }
         dao.saveSalary(salary);
     }
+
+    /**
+     * Вызывается при любом изменении рейсов, чеков, доплат или штрафов за конкретный месяц.
+     * Считает строго по снимку правил этого месяца; если месяц был закрыт — переводит в ОТКРЫТ и добавляет в уведомления.
+     */
+    public void syncSalaryForMonthDataChange(String yearMonth) {
+        if (yearMonth == null || yearMonth.length() < 7) return;
+        String ym = yearMonth.substring(0, 7);
+
+        List<Trip> completedTrips = dao.getCompletedTripsByMonth(ym);
+        Salary existing = dao.getSalaryByMonth(ym);
+
+        boolean hasPayments = existing != null
+                && !SalaryHistoryFragment.parsePayments(existing.paymentsJson).isEmpty();
+
+        if (completedTrips.isEmpty() && !hasPayments) {
+            if (existing != null) {
+                dao.deleteSalary(existing);
+                settings.clearReopenedMonth(ym);
+            }
+            return;
+        }
+
+        String targetCur = (existing != null && existing.currency != null && !existing.currency.isEmpty())
+                ? existing.currency
+                : settings.getSelectedSalaryCurrency();
+
+        String snapshotJson = (existing != null && existing.rulesSnapshotJson != null && !existing.rulesSnapshotJson.trim().isEmpty())
+                ? existing.rulesSnapshotJson
+                : settings.exportCalculationRulesSnapshotJson();
+
+        SettingsManager.CalculationRulesSnapshot rules = settings.parseRulesSnapshot(snapshotJson);
+        SalaryBreakdown breakdown = calculateForMonth(ym, targetCur, true, rules);
+
+        boolean wasClosed = (existing != null && existing.isClosed);
+
+        Salary salary = new Salary();
+        salary.month = ym;
+        salary.tripsCount = breakdown.tripsCount;
+        salary.totalDistance = breakdown.totalDistance;
+        salary.totalBelarusDays = breakdown.totalTripDays;
+        salary.totalRussiaDays = 0;
+        salary.paidIdleDays = breakdown.paidIdleDays;
+        salary.distancePayKopecks = breakdown.distancePayKopecks;
+        salary.belarusPayKopecks = breakdown.dailyPayKopecks;
+        salary.russiaPayKopecks = 0;
+        salary.idlePayKopecks = breakdown.idlePayKopecks;
+        salary.receiptsPayKopecks = breakdown.receiptsPayKopecks;
+        salary.totalAmount = breakdown.totalKopecks;
+        salary.currency = targetCur;
+        salary.detailsText = breakdown.detailsText;
+        salary.paymentsJson = existing != null ? existing.paymentsJson : "[]";
+        salary.rulesSnapshotJson = snapshotJson;
+
+        if (wasClosed) {
+            salary.isClosed = false;
+            settings.markMonthAsReopened(ym);
+        } else {
+            salary.isClosed = false;
+        }
+
+        dao.saveSalary(salary);
+    }
+
+    /**
+     * Вызывается при изменении ставок, правил или курсов в Настройках:
+     * обновляет правила и пересчитывает только открытые текущий и будущие месяцы, не трогая прошлые.
+     */
+    public void syncCurrentAndFutureOpenSalariesWithNewSettings() {
+        YearMonth currentYm = YearMonth.now();
+        String freshSnapshotJson = settings.exportCalculationRulesSnapshotJson();
+        SettingsManager.CalculationRulesSnapshot freshRules = settings.parseRulesSnapshot(freshSnapshotJson);
+
+        for (Salary s : dao.getAllSalaries()) {
+            if (s.isClosed) continue;
+            try {
+                YearMonth ym = YearMonth.parse(s.month);
+                if (!ym.isBefore(currentYm)) {
+                    String cur = (s.currency == null || s.currency.isEmpty())
+                            ? settings.getSelectedSalaryCurrency()
+                            : s.currency;
+                    SalaryBreakdown b = calculateForMonth(s.month, cur, true, freshRules);
+                    s.tripsCount = b.tripsCount;
+                    s.totalDistance = b.totalDistance;
+                    s.totalBelarusDays = b.totalTripDays;
+                    s.paidIdleDays = b.paidIdleDays;
+                    s.distancePayKopecks = b.distancePayKopecks;
+                    s.belarusPayKopecks = b.dailyPayKopecks;
+                    s.idlePayKopecks = b.idlePayKopecks;
+                    s.receiptsPayKopecks = b.receiptsPayKopecks;
+                    s.totalAmount = b.totalKopecks;
+                    s.detailsText = b.detailsText;
+                    s.rulesSnapshotJson = freshSnapshotJson;
+                    dao.saveSalary(s);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * При смене валюты переводит все ОТКРЫТЫЕ ведомости в новую валюту, сохраняя их собственные правила расчёта.
+     * Закрытые месяцы не затрагиваются.
+     */
+    public void convertAllOpenSalariesToCurrency(String newCurrency) {
+        if (newCurrency == null || newCurrency.trim().isEmpty()) return;
+        String cur = newCurrency.trim().toUpperCase(Locale.US);
+
+        for (Salary s : dao.getAllSalaries()) {
+            if (s.isClosed) continue;
+            String snapJson = (s.rulesSnapshotJson != null && !s.rulesSnapshotJson.trim().isEmpty())
+                    ? s.rulesSnapshotJson
+                    : settings.exportCalculationRulesSnapshotJson();
+            SettingsManager.CalculationRulesSnapshot rules = settings.parseRulesSnapshot(snapJson);
+            SalaryBreakdown b = calculateForMonth(s.month, cur, true, rules);
+
+            s.tripsCount = b.tripsCount;
+            s.totalDistance = b.totalDistance;
+            s.totalBelarusDays = b.totalTripDays;
+            s.paidIdleDays = b.paidIdleDays;
+            s.distancePayKopecks = b.distancePayKopecks;
+            s.belarusPayKopecks = b.dailyPayKopecks;
+            s.idlePayKopecks = b.idlePayKopecks;
+            s.receiptsPayKopecks = b.receiptsPayKopecks;
+            s.totalAmount = b.totalKopecks;
+            s.currency = cur;
+            s.detailsText = b.detailsText;
+            s.rulesSnapshotJson = snapJson;
+            dao.saveSalary(s);
+        }
+    }
+
+    /**
+     * Принудительный пересчёт выбранного месяца по актуальным правилам из Настроек (с заменой снимка).
+     */
+    public void recalculateMonthWithCurrentSettings(String yearMonth, String targetCurrency) {
+        String cur = (targetCurrency == null || targetCurrency.isEmpty())
+                ? settings.getSelectedSalaryCurrency()
+                : targetCurrency;
+        String freshSnapshotJson = settings.exportCalculationRulesSnapshotJson();
+        SettingsManager.CalculationRulesSnapshot freshRules = settings.parseRulesSnapshot(freshSnapshotJson);
+        SalaryBreakdown b = calculateForMonth(yearMonth, cur, true, freshRules);
+
+        Salary existing = dao.getSalaryByMonth(yearMonth);
+        Salary salary = new Salary();
+        salary.month = yearMonth;
+        salary.tripsCount = b.tripsCount;
+        salary.totalDistance = b.totalDistance;
+        salary.totalBelarusDays = b.totalTripDays;
+        salary.totalRussiaDays = 0;
+        salary.paidIdleDays = b.paidIdleDays;
+        salary.distancePayKopecks = b.distancePayKopecks;
+        salary.belarusPayKopecks = b.dailyPayKopecks;
+        salary.russiaPayKopecks = 0;
+        salary.idlePayKopecks = b.idlePayKopecks;
+        salary.receiptsPayKopecks = b.receiptsPayKopecks;
+        salary.totalAmount = b.totalKopecks;
+        salary.currency = cur;
+        salary.detailsText = b.detailsText;
+        salary.paymentsJson = existing != null ? existing.paymentsJson : "[]";
+        salary.isClosed = existing != null && existing.isClosed;
+        salary.rulesSnapshotJson = freshSnapshotJson;
+        dao.saveSalary(salary);
+    }
+
     public static long calculateTotalDays(String startStr, String endStr) {
         try {
             LocalDate start = LocalDate.parse(startStr);

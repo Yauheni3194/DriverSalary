@@ -76,6 +76,7 @@ public class BackupService {
             obj.put("detailsText", s.detailsText != null ? s.detailsText : "");
             obj.put("paymentsJson", s.paymentsJson != null ? s.paymentsJson : "[]");
             obj.put("isClosed", s.isClosed);
+            obj.put("rulesSnapshotJson", s.rulesSnapshotJson != null ? s.rulesSnapshotJson : "");
             salariesArray.put(obj);
         }
         root.put("salaries", salariesArray);
@@ -146,6 +147,7 @@ public class BackupService {
             s.detailsText = obj.optString("detailsText", "");
             s.paymentsJson = obj.optString("paymentsJson", "[]");
             s.isClosed = obj.optBoolean("isClosed", false);
+            s.rulesSnapshotJson = obj.optString("rulesSnapshotJson", "");
             parsedSalaries.add(s);
         }
 

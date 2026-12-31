@@ -56,6 +56,58 @@ public class SettingsManager {
         }
     }
 
+    public static class CalculationRulesSnapshot {
+        public long tariffKmKopecks;
+        public String tariffKmCurrency;
+        public boolean distanceEnabled;
+        public long idleRateKopecks;
+        public String idleRateCurrency;
+        public int freeIdleDays;
+        public boolean idleEnabled;
+        public List<CustomFormulaRule> customRules = new ArrayList<CustomFormulaRule>();
+        public List<CountryRate> countryRates = new ArrayList<CountryRate>();
+        public double rateEur;
+        public double rateUsd;
+        public double rateRub;
+
+        public long getCountryDailyRate(String country, String currency) {
+            if (country == null) return 0L;
+            String cleanCountry = country.trim();
+            String cleanCurrency = (currency == null) ? "BYN" : currency.trim().toUpperCase(Locale.US);
+            for (CountryRate r : countryRates) {
+                if (r.country.equalsIgnoreCase(cleanCountry) && r.currency.equalsIgnoreCase(cleanCurrency)) {
+                    return r.dailyKopecks;
+                }
+            }
+            return 0L;
+        }
+
+        public double getRateToByn(String currency) {
+            if (currency == null || currency.equalsIgnoreCase("BYN")) return 1.0;
+            switch (currency.toUpperCase(Locale.US)) {
+                case "EUR":
+                    return rateEur > 0 ? rateEur : 3.50;
+                case "USD":
+                    return rateUsd > 0 ? rateUsd : 3.25;
+                case "RUB":
+                    return rateRub > 0 ? rateRub : 0.035;
+                default:
+                    return 1.0;
+            }
+        }
+
+        public long convertKopecks(long amountKopecks, String fromCurrency, String toCurrency) {
+            if (amountKopecks == 0) return 0L;
+            String from = (fromCurrency == null || fromCurrency.isEmpty()) ? "BYN" : fromCurrency.toUpperCase(Locale.US);
+            String to = (toCurrency == null || toCurrency.isEmpty()) ? "BYN" : toCurrency.toUpperCase(Locale.US);
+            if (from.equals(to)) return amountKopecks;
+            double inByn = amountKopecks * getRateToByn(from);
+            double targetRate = getRateToByn(to);
+            if (targetRate <= 0) targetRate = 1.0;
+            return Math.round(inByn / targetRate);
+        }
+    }
+
     private final SharedPreferences prefs;
 
     public SettingsManager(Context context) {
@@ -614,5 +666,167 @@ public class SettingsManager {
 
     public void clearAllUserSettings() {
         prefs.edit().clear().putBoolean("migrated_v1", true).putBoolean("migrated_fixed_to_rule_v3", true).apply();
+    }
+
+    // --- Снимки правил расчёта для конкретных месяцев ---
+    public String exportCalculationRulesSnapshotJson() {
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("tariffKmKopecks", getTariffPerKmKopecks());
+            obj.put("tariffKmCurrency", getTariffPerKmCurrency());
+            obj.put("distanceEnabled", isDistanceEnabled());
+            obj.put("idleRateKopecks", getIdleRateKopecks());
+            obj.put("idleRateCurrency", getIdleRateCurrency());
+            obj.put("freeIdleDays", getFreeIdleDays());
+            obj.put("idleEnabled", isIdleEnabled());
+            obj.put("customFormulaRules", new JSONArray(prefs.getString("custom_formula_rules", "[]")));
+            obj.put("countryRates", new JSONArray(prefs.getString("country_rates_json", "[]")));
+            obj.put("rateEUR", getRateToByn("EUR"));
+            obj.put("rateUSD", getRateToByn("USD"));
+            obj.put("rateRUB", getRateToByn("RUB"));
+            return obj.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public CalculationRulesSnapshot getCurrentRulesSnapshot() {
+        return parseRulesSnapshot(exportCalculationRulesSnapshotJson());
+    }
+
+    public CalculationRulesSnapshot parseRulesSnapshot(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            CalculationRulesSnapshot cur = new CalculationRulesSnapshot();
+            cur.tariffKmKopecks = getTariffPerKmKopecks();
+            cur.tariffKmCurrency = getTariffPerKmCurrency();
+            cur.distanceEnabled = isDistanceEnabled();
+            cur.idleRateKopecks = getIdleRateKopecks();
+            cur.idleRateCurrency = getIdleRateCurrency();
+            cur.freeIdleDays = getFreeIdleDays();
+            cur.idleEnabled = isIdleEnabled();
+            cur.customRules = getCustomFormulaRules();
+            cur.countryRates = getAllCountryRates();
+            cur.rateEur = getRateToByn("EUR");
+            cur.rateUsd = getRateToByn("USD");
+            cur.rateRub = getRateToByn("RUB");
+            return cur;
+        }
+        try {
+            JSONObject obj = new JSONObject(json);
+            CalculationRulesSnapshot snap = new CalculationRulesSnapshot();
+            snap.tariffKmKopecks = obj.optLong("tariffKmKopecks", 0L);
+            snap.tariffKmCurrency = obj.optString("tariffKmCurrency", "BYN");
+            snap.distanceEnabled = obj.optBoolean("distanceEnabled", true);
+            snap.idleRateKopecks = obj.optLong("idleRateKopecks", 0L);
+            snap.idleRateCurrency = obj.optString("idleRateCurrency", "BYN");
+            snap.freeIdleDays = obj.optInt("freeIdleDays", 0);
+            snap.idleEnabled = obj.optBoolean("idleEnabled", true);
+            snap.rateEur = obj.optDouble("rateEUR", getRateToByn("EUR"));
+            snap.rateUsd = obj.optDouble("rateUSD", getRateToByn("USD"));
+            snap.rateRub = obj.optDouble("rateRUB", getRateToByn("RUB"));
+
+            JSONArray rulesArr = obj.optJSONArray("customFormulaRules");
+            if (rulesArr != null) {
+                for (int i = 0; i < rulesArr.length(); i++) {
+                    JSONObject rObj = rulesArr.getJSONObject(i);
+                    snap.customRules.add(new CustomFormulaRule(
+                            rObj.optString("id", String.valueOf(i)),
+                            rObj.optString("name", ""),
+                            rObj.optString("type", "FIXED_MONTH"),
+                            rObj.optBoolean("isAddition", true),
+                            rObj.optDouble("value", 0.0),
+                            rObj.optString("currency", "BYN"),
+                            rObj.optString("percentBase", "ALL_NO_RECEIPTS"),
+                            rObj.optBoolean("isEnabled", true)
+                    ));
+                }
+            }
+
+            JSONArray countriesArr = obj.optJSONArray("countryRates");
+            if (countriesArr != null) {
+                for (int i = 0; i < countriesArr.length(); i++) {
+                    JSONObject cObj = countriesArr.getJSONObject(i);
+                    snap.countryRates.add(new CountryRate(
+                            cObj.optString("country", ""),
+                            cObj.optString("currency", "BYN"),
+                            cObj.optLong("dailyKopecks", 0L)
+                    ));
+                }
+            }
+            return snap;
+        } catch (Exception e) {
+            return parseRulesSnapshot(null);
+        }
+    }
+
+    public boolean isSnapshotDifferentFromCurrent(String snapshotJson) {
+        if (snapshotJson == null || snapshotJson.trim().isEmpty()) return false;
+        String currentJson = exportCalculationRulesSnapshotJson();
+        return !snapshotJson.trim().equals(currentJson.trim());
+    }
+
+    // --- Уведомления о закрытых месяцах, которые открылись из-за правок ---
+    public List<String> getReopenedClosedMonths() {
+        List<String> list = new ArrayList<String>();
+        String json = prefs.getString("reopened_closed_months", "[]");
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                String ym = arr.optString(i, "").trim();
+                if (!ym.isEmpty() && !list.contains(ym)) {
+                    list.add(ym);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return list;
+    }
+
+    public void markMonthAsReopened(String yearMonth) {
+        if (yearMonth == null || yearMonth.trim().isEmpty()) return;
+        String clean = yearMonth.trim();
+        List<String> list = getReopenedClosedMonths();
+        if (!list.contains(clean)) {
+            list.add(clean);
+            saveReopenedMonths(list);
+        }
+    }
+
+    public void clearReopenedMonth(String yearMonth) {
+        if (yearMonth == null || yearMonth.trim().isEmpty()) return;
+        String clean = yearMonth.trim();
+        List<String> list = getReopenedClosedMonths();
+        if (list.remove(clean)) {
+            saveReopenedMonths(list);
+        }
+    }
+
+    public void clearAllReopenedMonths() {
+        saveReopenedMonths(new ArrayList<String>());
+    }
+
+    // --- Сохранение последних фильтров в Истории зарплат ---
+    public String getHistoryYearFilter(String defaultYear) {
+        return prefs.getString("history_year_filter", defaultYear);
+    }
+
+    public void setHistoryYearFilter(String yearFilter) {
+        prefs.edit().putString("history_year_filter", yearFilter).apply();
+    }
+
+    public String getHistoryStatusFilter() {
+        return prefs.getString("history_status_filter", "ALL");
+    }
+
+    public void setHistoryStatusFilter(String statusFilter) {
+        prefs.edit().putString("history_status_filter", statusFilter).apply();
+    }
+
+    private void saveReopenedMonths(List<String> list) {
+        JSONArray arr = new JSONArray();
+        for (String ym : list) {
+            arr.put(ym);
+        }
+        prefs.edit().putString("reopened_closed_months", arr.toString()).apply();
     }
 }
