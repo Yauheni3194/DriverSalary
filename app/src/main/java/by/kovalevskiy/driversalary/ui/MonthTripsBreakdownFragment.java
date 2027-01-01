@@ -22,6 +22,7 @@ import java.util.Locale;
 import by.kovalevskiy.driversalary.R;
 import by.kovalevskiy.driversalary.data.dao.AppDao;
 import by.kovalevskiy.driversalary.data.db.AppDatabase;
+import by.kovalevskiy.driversalary.data.entity.Trip;
 import by.kovalevskiy.driversalary.databinding.FragmentMonthTripsBreakdownBinding;
 import by.kovalevskiy.driversalary.service.SalaryService;
 import by.kovalevskiy.driversalary.service.SettingsManager;
@@ -49,7 +50,6 @@ public class MonthTripsBreakdownFragment extends DialogFragment {
         super.onCreate(savedInstanceState);
         setStyle(DialogFragment.STYLE_NORMAL, R.style.Theme_DriverSalary);
     }
-
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -78,20 +78,86 @@ public class MonthTripsBreakdownFragment extends DialogFragment {
         SettingsManager settings = new SettingsManager(requireContext());
         SalaryService salaryService = new SalaryService(dao, settings);
 
+        binding.layoutMonthTripsList.removeAllViews();
+        boolean hasAnyCards = false;
+
+        Trip activeTrip = dao.getActiveTrip();
+        boolean hasActiveTripInMonth = (activeTrip != null
+                && activeTrip.startDate != null
+                && activeTrip.startDate.length() >= 7
+                && yearMonthStr.equals(activeTrip.startDate.substring(0, 7)));
+
+        if (hasActiveTripInMonth) {
+            SalaryService.SalaryBreakdown activeSingle = salaryService.calculateForSingleTrip(activeTrip, targetCurrency);
+            SalaryService.TripReportItem activeItem = !activeSingle.tripReports.isEmpty()
+                    ? activeSingle.tripReports.get(0)
+                    : null;
+
+            if (activeItem != null) {
+                hasAnyCards = true;
+                float density = getResources().getDisplayMetrics().density;
+                int pad = (int) (14 * density);
+
+                LinearLayout activeCard = new LinearLayout(requireContext());
+                activeCard.setOrientation(LinearLayout.VERTICAL);
+                activeCard.setPadding(pad, pad, pad, pad);
+
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(12 * density);
+                bg.setColor(Color.parseColor("#FFEBEE"));
+                bg.setStroke(Math.max(2, (int) (1.5f * density)), Color.parseColor("#EF9A9A"));
+                activeCard.setBackground(bg);
+
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.bottomMargin = (int) (10 * density);
+                activeCard.setLayoutParams(lp);
+
+                TextView tvHeader = new TextView(requireContext());
+                tvHeader.setText("🚛 Рейс №" + activeItem.tripDisplayNumber + " — В ПУТИ (открыть / завершить →)");
+                tvHeader.setTextSize(15f);
+                tvHeader.setTypeface(null, Typeface.BOLD);
+                tvHeader.setTextColor(Color.parseColor("#C62828"));
+
+                TextView tvSub = new TextView(requireContext());
+                tvSub.setText(String.format(Locale.US,
+                        "Период: %s\nМаршрут: %s\nПредварительно начислено: %.2f %s",
+                        activeItem.periodText,
+                        activeItem.routeSummary,
+                        activeItem.tripNetKopecks / 100.0,
+                        targetCurrency));
+                tvSub.setTextSize(13.5f);
+                tvSub.setTextColor(Color.parseColor("#424242"));
+                tvSub.setPadding(0, (int) (6 * density), 0, 0);
+
+                activeCard.addView(tvHeader);
+                activeCard.addView(tvSub);
+
+                activeCard.setOnClickListener(v -> {
+                    getParentFragmentManager().setFragmentResult("close_salary_calc_dialog", new Bundle());
+                    getParentFragmentManager().setFragmentResult("switch_tab_to_trips", new Bundle());
+                    Bundle req = new Bundle();
+                    req.putLong("open_trip_id", activeTrip.id);
+                    getParentFragmentManager().setFragmentResult("open_active_trip_from_salary", req);
+                    dismiss();
+                });
+
+                binding.layoutMonthTripsList.addView(activeCard);
+            }
+        }
         try {
-            SalaryService.SalaryBreakdown breakdown = salaryService.calculateForMonth(yearMonthStr, targetCurrency);
-            renderTrips(breakdown);
+            SalaryService.SalaryBreakdown breakdown = salaryService.calculateForMonth(yearMonthStr, targetCurrency, true, null);
+            renderTrips(breakdown, hasAnyCards);
         } catch (Exception e) {
             Toast.makeText(requireContext(), e.getMessage(), Toast.LENGTH_LONG).show();
             dismiss();
         }
     }
 
-    private void renderTrips(SalaryService.SalaryBreakdown breakdown) {
+    private void renderTrips(SalaryService.SalaryBreakdown breakdown, boolean hasActiveTripCard) {
         LinearLayout container = binding.layoutMonthTripsList;
-        container.removeAllViews();
 
-        if (breakdown.tripReports.isEmpty()) {
+        if (breakdown.tripReports.isEmpty() && !hasActiveTripCard) {
             binding.tvMonthTripsEmpty.setVisibility(View.VISIBLE);
             return;
         }
@@ -148,7 +214,6 @@ public class MonthTripsBreakdownFragment extends DialogFragment {
             container.addView(card);
         }
     }
-
     private String formatMonthRu(String ymStr) {
         try {
             YearMonth ym = YearMonth.parse(ymStr);

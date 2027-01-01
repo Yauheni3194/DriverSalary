@@ -108,6 +108,21 @@ public class TripsFragment extends Fragment {
             showTripDialog(selectedTrip);
         });
 
+        getParentFragmentManager().setFragmentResultListener(
+                "open_active_trip_from_salary",
+                getViewLifecycleOwner(),
+                (requestKey, result) -> {
+                    long tripId = result.getLong("open_trip_id", -1L);
+                    if (tripId > 0) {
+                        Trip target = db.appDao().getTripById(tripId);
+                        if (target != null) {
+                            showTripDialog(target);
+                        }
+                    }
+                }
+        );
+
+
         return binding.getRoot();
     }
 
@@ -546,6 +561,19 @@ public class TripsFragment extends Fragment {
             }
             if (newEndMonth != null) {
                 salaryService.syncSalaryForMonthDataChange(newEndMonth);
+            }
+            if (!trip.isCompleted && trip.startDate != null && trip.startDate.length() >= 7) {
+                String startMonth = trip.startDate.substring(0, 7);
+                if (db.appDao().getSalaryByMonth(startMonth) == null) {
+                    by.kovalevskiy.driversalary.data.entity.Salary newSheet = new by.kovalevskiy.driversalary.data.entity.Salary();
+                    newSheet.month = startMonth;
+                    newSheet.currency = settings.getSelectedSalaryCurrency();
+                    newSheet.paymentsJson = "[]";
+                    newSheet.isClosed = false;
+                    newSheet.rulesSnapshotJson = settings.exportCalculationRulesSnapshotJson();
+                    db.appDao().saveSalary(newSheet);
+                }
+                salaryService.syncSalaryForMonthDataChange(startMonth);
             }
 
             loadTrips();

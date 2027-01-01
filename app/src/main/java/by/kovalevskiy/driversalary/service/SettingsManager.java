@@ -566,10 +566,14 @@ public class SettingsManager {
     }
 
     public void setRatesLastUpdated(String label) {
-        prefs.edit()
+        boolean isManual = (label != null && label.startsWith("Вручную"));
+        SharedPreferences.Editor editor = prefs.edit()
                 .putString("rates_last_updated", label)
-                .putString("rates_last_updated_iso", java.time.LocalDate.now().toString())
-                .apply();
+                .putString("rates_last_updated_iso", java.time.LocalDate.now().toString());
+        if (isManual) {
+            editor.putBoolean("auto_update_rates_enabled", false);
+        }
+        editor.apply();
     }
 
     public String getRatesLastUpdatedIso() {
@@ -587,6 +591,15 @@ public class SettingsManager {
         if (targetRate <= 0) targetRate = 1.0;
         return Math.round(inByn / targetRate);
     }
+
+    public boolean isAutoUpdateRatesEnabled() {
+        return prefs.getBoolean("auto_update_rates_enabled", true);
+    }
+
+    public void setAutoUpdateRatesEnabled(boolean enabled) {
+        prefs.edit().putBoolean("auto_update_rates_enabled", enabled).apply();
+    }
+
     // --- Экспорт/импорт настроек для JSON-бэкапа ---
     public JSONObject exportSettingsToJson() throws Exception {
         JSONObject obj = new JSONObject();
@@ -607,6 +620,7 @@ public class SettingsManager {
         obj.put("ratesLastUpdated", getRatesLastUpdated());
         obj.put("operationCategories", new JSONArray(getOperationCategories()));
         obj.put("idleEnabled", isIdleEnabled());
+        obj.put("auto_update_rates_enabled", isAutoUpdateRatesEnabled());
         return obj;
     }
 
@@ -662,6 +676,9 @@ public class SettingsManager {
         if (obj.has("rateUSD")) setRateToByn("USD", obj.optDouble("rateUSD", 3.25));
         if (obj.has("rateRUB")) setRateToByn("RUB", obj.optDouble("rateRUB", 0.035));
         if (obj.has("ratesLastUpdated")) setRatesLastUpdated(obj.optString("ratesLastUpdated", ""));
+        if (obj.has("auto_update_rates_enabled")) {
+            setAutoUpdateRatesEnabled(obj.optBoolean("auto_update_rates_enabled", true));
+        }
     }
 
     public void clearAllUserSettings() {

@@ -17,7 +17,7 @@ import by.kovalevskiy.driversalary.data.dao.AppDao;
 import by.kovalevskiy.driversalary.data.entity.Receipt;
 import by.kovalevskiy.driversalary.data.entity.Salary;
 import by.kovalevskiy.driversalary.data.entity.Trip;
-import by.kovalevskiy.driversalary.ui.SalaryHistoryFragment;
+import by.kovalevskiy.driversalary.ui.SalaryFragment;
 
 public class SalaryService {
 
@@ -520,7 +520,7 @@ public class SalaryService {
             String baseReportText,
             String currency,
             long accruedKopecks,
-            List<SalaryHistoryFragment.PaymentRecord> payments,
+            List<SalaryFragment.PaymentRecord> payments,
             long paidKopecks,
             boolean isClosed
     ) {
@@ -528,7 +528,7 @@ public class SalaryService {
         full.append("\n--------------------------------\n");
         full.append(String.format(Locale.US, "ВЫПЛАЧЕНО БУХГАЛТЕРОМ: %.2f %s\n", paidKopecks / 100.0, currency));
         if (payments != null && !payments.isEmpty()) {
-            for (SalaryHistoryFragment.PaymentRecord p : payments) {
+            for (SalaryFragment.PaymentRecord p : payments) {
                 full.append(String.format(Locale.US, "• %s (%s): %.2f %s\n",
                         p.note, p.date, p.amountKopecks / 100.0, p.currency));
             }
@@ -620,14 +620,7 @@ public class SalaryService {
         List<Trip> completedTrips = dao.getCompletedTripsByMonth(ym);
         Salary existing = dao.getSalaryByMonth(ym);
 
-        boolean hasPayments = existing != null
-                && !SalaryHistoryFragment.parsePayments(existing.paymentsJson).isEmpty();
-
-        if (completedTrips.isEmpty() && !hasPayments) {
-            if (existing != null) {
-                dao.deleteSalary(existing);
-                settings.clearReopenedMonth(ym);
-            }
+        if (completedTrips.isEmpty() && existing == null) {
             return;
         }
 
@@ -771,6 +764,30 @@ public class SalaryService {
         salary.isClosed = existing != null && existing.isClosed;
         salary.rulesSnapshotJson = freshSnapshotJson;
         dao.saveSalary(salary);
+    }
+
+    public List<String> getOpenMonthsWithOutdatedRules() {
+        List<String> result = new ArrayList<String>();
+        for (Salary s : dao.getAllSalaries()) {
+            if (!s.isClosed && s.month != null && settings.isSnapshotDifferentFromCurrent(s.rulesSnapshotJson)) {
+                result.add(s.month);
+            }
+        }
+        return result;
+    }
+
+    public int recalculateAllOpenMonthsWithCurrentSettings() {
+        int count = 0;
+        for (Salary s : dao.getAllSalaries()) {
+            if (!s.isClosed && s.month != null && settings.isSnapshotDifferentFromCurrent(s.rulesSnapshotJson)) {
+                String cur = (s.currency == null || s.currency.isEmpty())
+                        ? settings.getSelectedSalaryCurrency()
+                        : s.currency;
+                recalculateMonthWithCurrentSettings(s.month, cur);
+                count++;
+            }
+        }
+        return count;
     }
 
     public static long calculateTotalDays(String startStr, String endStr) {

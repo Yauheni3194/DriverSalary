@@ -50,6 +50,7 @@
                     android:text="Отметьте галочками пункты, участвующие в расчёте"
                     android:textColor="#757575"
                     android:textSize="12.5sp" />
+
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_default_salary_currency"
                     style="@style/Widget.Material3.Button.TonalButton"
@@ -132,7 +133,6 @@
                         android:padding="0dp"
                         android:text="✎" />
                 </LinearLayout>
-
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
@@ -161,6 +161,38 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:text="+ Добавить пункт (оклад / премия / % / удержание)" />
+
+                <!-- Плашка пересчёта открытых месяцев со старыми правилами -->
+                <LinearLayout
+                    android:id="@+id/layout_outdated_open_months_notice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="#FFF8E1"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tv_outdated_open_months_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Есть открытые ведомости со старыми правилами"
+                        android:textColor="#E65100"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_recalculate_all_open_months"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="🔄 Пересчитать все открытые месяцы по новым правилам"
+                        android:textColor="#E65100"
+                        app:strokeColor="#FFB300" />
+                </LinearLayout>
+
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -271,6 +303,15 @@
                         android:inputType="numberDecimal" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switch_auto_update_rates"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="8dp"
+                    android:checked="true"
+                    android:text="Автообновление курсов при запуске (1 раз в день)"
+                    android:textSize="14sp" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -303,7 +344,6 @@
                     android:text="Конвертер валют" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
-
         <!-- 4. Резервная копия и очистка -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"

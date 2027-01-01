@@ -123,9 +123,16 @@ public class SettingsFragment extends Fragment {
         binding.etRateUsd.setText(String.format(Locale.US, "%.4f", usdRate));
         binding.etRateRub.setText(String.format(Locale.US, "%.4f", rubRate100));
 
+        binding.switchAutoUpdateRates.setOnCheckedChangeListener(null);
+        binding.switchAutoUpdateRates.setChecked(settingsManager.isAutoUpdateRatesEnabled());
+        binding.switchAutoUpdateRates.setOnCheckedChangeListener((btn, isChecked) ->
+                settingsManager.setAutoUpdateRatesEnabled(isChecked)
+        );
+
         renderCustomRulesList();
         renderCountryRatesList();
         updateLicenseStatusUi();
+        updateOutdatedOpenMonthsBanner();
     }
 
     private void renderBaseRatesSummary() {
@@ -134,6 +141,7 @@ public class SettingsFragment extends Fragment {
         binding.cbKmRateEnabled.setOnCheckedChangeListener((btn, isChecked) -> {
             settingsManager.setDistanceEnabled(isChecked);
             salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
         });
 
         double kmVal = settingsManager.getTariffPerKmKopecks() / 100.0;
@@ -145,6 +153,7 @@ public class SettingsFragment extends Fragment {
         binding.cbIdleRateEnabled.setOnCheckedChangeListener((btn, isChecked) -> {
             settingsManager.setIdleEnabled(isChecked);
             salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
         });
 
         double idleVal = settingsManager.getIdleRateKopecks() / 100.0;
@@ -174,6 +183,7 @@ public class SettingsFragment extends Fragment {
                     requireActivity().runOnUiThread(() -> {
                         binding.btnFetchNbrb.setEnabled(true);
                         salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
                         loadAllSettingsToUi();
                         Toast.makeText(requireContext(), "Курсы НБРБ обновлены", Toast.LENGTH_SHORT).show();
                     });
@@ -287,6 +297,7 @@ public class SettingsFragment extends Fragment {
                         settingsManager.setDistanceEnabled(true);
                     }
                     salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
                     renderBaseRatesSummary();
                 })
                 .setNegativeButton("Отмена", null)
@@ -360,6 +371,7 @@ public class SettingsFragment extends Fragment {
                     settingsManager.setIdleRateCurrency(curr);
                     settingsManager.setFreeIdleDays(startDay - 1);
                     salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
                     renderBaseRatesSummary();
                 })
                 .setNegativeButton("Отмена", null)
@@ -389,6 +401,7 @@ public class SettingsFragment extends Fragment {
                     current.get(index).isEnabled = isChecked;
                     settingsManager.saveCustomFormulaRules(current);
                     salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
                 }
             });
 
@@ -434,6 +447,7 @@ public class SettingsFragment extends Fragment {
 
                     settingsManager.saveCustomFormulaRules(updated);
                     salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
                     renderCustomRulesList();
 
                     if (removedDependents > 0) {
@@ -612,6 +626,7 @@ public class SettingsFragment extends Fragment {
                     }
                     settingsManager.saveCustomFormulaRules(list);
                     salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
                     renderCustomRulesList();
                 })
                 .setNegativeButton("Отмена", null)
@@ -647,6 +662,7 @@ public class SettingsFragment extends Fragment {
             btnDel.setOnClickListener(v -> {
                 settingsManager.removeCountryRate(rate.country, rate.currency);
                 salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
                 renderCountryRatesList();
             });
             row.addView(tvCountry);
@@ -707,6 +723,7 @@ public class SettingsFragment extends Fragment {
                     }
                     settingsManager.setCountryDailyRate(country, curr, Math.round(val * 100));
                     salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
                     renderCountryRatesList();
                 })
                 .setNegativeButton("Отмена", null)
@@ -723,6 +740,7 @@ public class SettingsFragment extends Fragment {
             if (rub100 > 0) settingsManager.setRateToByn("RUB", rub100 / 100.0);
             settingsManager.setRatesLastUpdated("Вручную от " + LocalDate.now());
             salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+updateOutdatedOpenMonthsBanner();
             loadAllSettingsToUi();
             Toast.makeText(requireContext(), "Курсы валют сохранены вручную", Toast.LENGTH_SHORT).show();
         } catch (NumberFormatException e) {
@@ -1018,6 +1036,49 @@ public class SettingsFragment extends Fragment {
         String raw = editText.getText().toString().trim().replace(',', '.');
         if (raw.isEmpty()) return fallback;
         return Double.parseDouble(raw);
+    }
+
+    private void updateOutdatedOpenMonthsBanner() {
+        if (binding == null) return;
+        List<String> outdated = salaryService.getOpenMonthsWithOutdatedRules();
+        if (outdated.isEmpty()) {
+            binding.layoutOutdatedOpenMonthsNotice.setVisibility(View.GONE);
+            return;
+        }
+
+        List<String> formatted = new ArrayList<String>();
+        java.time.format.DateTimeFormatter fmt =
+                java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", new Locale("ru"));
+        for (String ymStr : outdated) {
+            try {
+                YearMonth ym = YearMonth.parse(ymStr);
+                String raw = ym.format(fmt);
+                formatted.add(raw.substring(0, 1).toUpperCase(Locale.getDefault()) + raw.substring(1));
+            } catch (Exception e) {
+                formatted.add(ymStr);
+            }
+        }
+
+        binding.tvOutdatedOpenMonthsText.setText(
+                "Есть открытые ведомости со старыми правилами: " + String.join(", ", formatted)
+        );
+        binding.layoutOutdatedOpenMonthsNotice.setVisibility(View.VISIBLE);
+
+        binding.btnRecalculateAllOpenMonths.setOnClickListener(v -> {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle("Пересчитать открытые месяцы?")
+                    .setMessage("Все открытые ведомости (" + String.join(", ", formatted) +
+                            ") будут пересчитаны по текущим правилам и курсам.\n\nВернуть прежние ставки будет невозможно.")
+                    .setPositiveButton("Пересчитать", (d, w) -> {
+                        int updatedCount = salaryService.recalculateAllOpenMonthsWithCurrentSettings();
+                        updateOutdatedOpenMonthsBanner();
+                        Toast.makeText(requireContext(),
+                                "Пересчитано ведомостей: " + updatedCount,
+                                Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+        });
     }
 
     @Override

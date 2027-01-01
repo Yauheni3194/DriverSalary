@@ -117,6 +117,44 @@ public class MainActivity extends AppCompatActivity {
             }
             return false;
         });
+        autoUpdateNbrbRatesIfNeeded();
+    }
+
+    private void autoUpdateNbrbRatesIfNeeded() {
+        by.kovalevskiy.driversalary.service.SettingsManager settings =
+                new by.kovalevskiy.driversalary.service.SettingsManager(this);
+        if (!settings.isAutoUpdateRatesEnabled()) {
+            return;
+        }
+        String lastLabel = settings.getRatesLastUpdated();
+        if (lastLabel != null && lastLabel.startsWith("Вручную")) {
+            return;
+        }
+        String todayIso = java.time.LocalDate.now().toString();
+        String lastIso = settings.getRatesLastUpdatedIso();
+        if (todayIso.equals(lastIso)) {
+            return;
+        }
+
+        by.kovalevskiy.driversalary.service.CurrencyService.fetchNbrbRates(
+                settings,
+                new by.kovalevskiy.driversalary.service.CurrencyService.OnRatesUpdatedListener() {
+                    @Override
+                    public void onSuccess(double eur, double usd, double rubPer100) {
+                        if (isFinishing() || isDestroyed()) return;
+                        by.kovalevskiy.driversalary.data.db.AppDatabase db =
+                                by.kovalevskiy.driversalary.data.db.AppDatabase.getInstance(MainActivity.this);
+                        by.kovalevskiy.driversalary.service.SalaryService salaryService =
+                                new by.kovalevskiy.driversalary.service.SalaryService(db.appDao(), settings);
+                        salaryService.syncCurrentAndFutureOpenSalariesWithNewSettings();
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        // Тихо игнорируем при отсутствии интернета
+                    }
+                }
+        );
     }
 
     public void showActivationDialog(boolean isVoluntary, @Nullable Runnable onActivatedSuccess) {
