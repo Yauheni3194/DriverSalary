@@ -23,6 +23,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.time.LocalDate;
@@ -42,9 +43,6 @@ import by.kovalevskiy.driversalary.data.entity.Trip;
 import by.kovalevskiy.driversalary.databinding.FragmentTripsBinding;
 import by.kovalevskiy.driversalary.service.SalaryService;
 import by.kovalevskiy.driversalary.service.SettingsManager;
-
-import com.google.android.material.chip.ChipGroup;
-
 public class TripsFragment extends Fragment {
 
     private static final List<String> CURRENCIES = Arrays.asList("BYN", "EUR", "USD", "RUB");
@@ -52,7 +50,7 @@ public class TripsFragment extends Fragment {
     private AppDatabase db;
     private SettingsManager settings;
     private SalaryService salaryService;
-    private List<Trip> currentTrips = new ArrayList<>();
+    private List<Trip> currentTrips = new ArrayList<Trip>();
 
     private YearMonth selectedMonth = YearMonth.now();
     private boolean showAllMode = false;
@@ -63,7 +61,6 @@ public class TripsFragment extends Fragment {
         EditText etDays;
         List<SettingsManager.CountryRate> rateOptions = new ArrayList<SettingsManager.CountryRate>();
     }
-
 
     @Nullable
     @Override
@@ -88,7 +85,6 @@ public class TripsFragment extends Fragment {
         binding.btnFilterMonth.setOnClickListener(v -> showMonthYearPickerDialog());
 
         loadTrips();
-
         binding.btnAddTrip.setOnClickListener(v -> {
             Trip activeTrip = db.appDao().getActiveTrip();
             if (activeTrip != null) {
@@ -122,7 +118,6 @@ public class TripsFragment extends Fragment {
                 }
         );
 
-
         return binding.getRoot();
     }
 
@@ -133,12 +128,11 @@ public class TripsFragment extends Fragment {
             loadTrips();
         }
     }
-
     private void showMonthYearPickerDialog() {
         int startYear = 2026;
         int endYear = Math.max(YearMonth.now().getYear(), startYear) + 1;
 
-        List<String> options = new ArrayList<>();
+        List<String> options = new ArrayList<String>();
         options.add("Показать все рейсы");
 
         for (int year = startYear; year <= endYear; year++) {
@@ -178,9 +172,8 @@ public class TripsFragment extends Fragment {
                 .setNegativeButton("Назад", (dialog, which) -> showMonthYearPickerDialog())
                 .show();
     }
-
     private void loadTrips() {
-        List<Trip> resultList = new ArrayList<>();
+        List<Trip> resultList = new ArrayList<Trip>();
 
         Trip activeTrip = db.appDao().getActiveTrip();
         if (activeTrip != null) {
@@ -218,7 +211,6 @@ public class TripsFragment extends Fragment {
         public long getItemId(int position) {
             return currentTrips.get(position).id;
         }
-
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             if (convertView == null) {
@@ -311,7 +303,7 @@ public class TripsFragment extends Fragment {
         Button btnAddReceiptInTrip = dialogView.findViewById(R.id.btn_add_receipt_in_trip);
         TextView tvTripReceipts = dialogView.findViewById(R.id.tv_trip_receipts);
 
-        List<RouteCountryRow> routeRows = new ArrayList<>();
+        List<RouteCountryRow> routeRows = new ArrayList<RouteCountryRow>();
         btnAddRouteCountry.setOnClickListener(v -> {
             if (settings.getAllCountryRates().isEmpty()) {
                 Toast.makeText(requireContext(), "Сначала добавьте страны и суточные в Настройках", Toast.LENGTH_LONG).show();
@@ -328,7 +320,6 @@ public class TripsFragment extends Fragment {
             etEndDate.setError(null);
             pickDate(etEndDate);
         });
-
         boolean isEditMode = (existingTrip != null);
         if (!isEditMode) {
             List<Trip> completed = db.appDao().getAllCompletedTrips();
@@ -379,7 +370,6 @@ public class TripsFragment extends Fragment {
             );
         }
         setupDynamicHint(tilIdleDays, etIdleDays, "Дней простоя — 0", "Дней простоя");
-
         AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
                 .setTitle(isEditMode ? "Рейс №" + existingTrip.getDisplayNumber() : "Новый рейс (старт)")
                 .setView(dialogView)
@@ -581,12 +571,11 @@ public class TripsFragment extends Fragment {
         });
     }
 
-        private void addRouteCountryRow(LinearLayout container, List<RouteCountryRow> rowsList,
+    private void addRouteCountryRow(LinearLayout container, List<RouteCountryRow> rowsList,
                                     String prefillCountry, int prefillDays, String prefillCurrency) {
         List<SettingsManager.CountryRate> savedRates = settings.getAllCountryRates();
         List<SettingsManager.CountryRate> options = new ArrayList<SettingsManager.CountryRate>(savedRates);
 
-        // Если в старом рейсе была страна, которой сейчас нет в Настройках — сохраняем её для совместимости
         if (prefillCountry != null && !prefillCountry.trim().isEmpty()) {
             String curToCheck = (prefillCurrency == null || prefillCurrency.trim().isEmpty()) ? "BYN" : prefillCurrency.trim();
             boolean exists = false;
@@ -688,6 +677,7 @@ public class TripsFragment extends Fragment {
             return -1;
         }
     }
+
     private void showSingleTripCalculationDialog(Trip trip) {
         TripCalculationFragment fragment = TripCalculationFragment.newInstance(
                 trip.id,
@@ -695,6 +685,7 @@ public class TripsFragment extends Fragment {
         );
         fragment.show(getParentFragmentManager(), "trip_calculation");
     }
+
     private void showAddReceiptForTripDialog(long tripId, Runnable onSavedCallback) {
         View rView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_add_receipt, null);
         ChipGroup chipGroupType = rView.findViewById(R.id.chip_group_entry_type);
@@ -802,6 +793,7 @@ public class TripsFragment extends Fragment {
             receipt.currency = CURRENCIES.get(spinnerCurrency.getSelectedItemPosition());
             receipt.entryType = selectedEntryType[0];
             db.appDao().insertReceipt(receipt);
+            salaryService.syncSalaryForTripId(tripId);
             Toast.makeText(requireContext(), "Запись добавлена к рейсу!", Toast.LENGTH_SHORT).show();
             onSavedCallback.run();
             rDialog.dismiss();
@@ -882,8 +874,10 @@ public class TripsFragment extends Fragment {
         }
         tvTarget.setText(sb.toString().trim());
     }
+
     private void setupCurrencySpinner(Spinner spinner, String selectedCurrency) {
-        ArrayAdapter adapter = new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_item, CURRENCIES);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(
+                requireContext(), android.R.layout.simple_spinner_item, CURRENCIES);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
         if (selectedCurrency != null) {
@@ -891,6 +885,7 @@ public class TripsFragment extends Fragment {
             if (idx >= 0) spinner.setSelection(idx);
         }
     }
+
     private void setupDynamicHint(TextInputLayout til, EditText et, String zeroHint, String activeHint) {
         et.setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) {
@@ -901,12 +896,14 @@ public class TripsFragment extends Fragment {
             }
         });
     }
+
     private void pickDate(EditText target) {
         Calendar c = Calendar.getInstance();
         new DatePickerDialog(requireContext(), (view, year, month, day) -> {
             target.setText(String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, day));
         }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show();
     }
+
     @Override
     public void onDestroyView() {
         super.onDestroyView();

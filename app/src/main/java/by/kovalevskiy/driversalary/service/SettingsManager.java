@@ -8,10 +8,8 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 
 public class SettingsManager {
@@ -39,7 +37,6 @@ public class SettingsManager {
         public String currency;      // BYN, EUR, USD, RUB
         public String percentBase;   // "ALL_NO_RECEIPTS", "DISTANCE", "DAILY", "IDLE", или "RULE:<id>"
         public boolean isEnabled;    // Включён ли пункт в расчёт (чекбокс)
-
         public CustomFormulaRule(String id, String name, String type, boolean isAddition, double value, String currency) {
             this(id, name, type, isAddition, value, currency, "ALL_NO_RECEIPTS", true);
         }
@@ -69,7 +66,6 @@ public class SettingsManager {
         public double rateEur;
         public double rateUsd;
         public double rateRub;
-
         public long getCountryDailyRate(String country, String currency) {
             if (country == null) return 0L;
             String cleanCountry = country.trim();
@@ -107,7 +103,6 @@ public class SettingsManager {
             return Math.round(inByn / targetRate);
         }
     }
-
     private final SharedPreferences prefs;
 
     public SettingsManager(Context context) {
@@ -149,7 +144,6 @@ public class SettingsManager {
         }
         prefs.edit().putBoolean("migrated_fixed_to_rule_v3", true).apply();
     }
-
     private long parseToKopecks(String s) {
         try {
             return Math.round(Double.parseDouble(s.trim().replace(",", ".")) * 100);
@@ -192,7 +186,6 @@ public class SettingsManager {
         String c = (currency == null || currency.trim().isEmpty()) ? "BYN" : currency.trim().toUpperCase(Locale.US);
         prefs.edit().putString("idle_rate_currency", c).apply();
     }
-
     // Бесплатные дни простоя (0 по умолчанию = оплата с 1-го дня)
     public int getFreeIdleDays() {
         return prefs.getInt("free_idle_days", 0);
@@ -201,6 +194,7 @@ public class SettingsManager {
     public void setFreeIdleDays(int days) {
         prefs.edit().putInt("free_idle_days", Math.max(0, days)).apply();
     }
+
     public boolean isIdleEnabled() {
         return prefs.getBoolean("formula_idle_enabled", true);
     }
@@ -242,25 +236,8 @@ public class SettingsManager {
     public void setFixedSalaryKopecks(long kopecks) {
         prefs.edit().putLong("formula_fixed_kopecks", Math.max(0, kopecks)).apply();
     }
-
-    public boolean isTaxEnabled() {
-        return prefs.getBoolean("formula_tax_enabled", false);
-    }
-
-    public void setTaxEnabled(boolean enabled) {
-        prefs.edit().putBoolean("formula_tax_enabled", enabled).apply();
-    }
-
-    public double getTaxPercent() {
-        return Double.longBitsToDouble(prefs.getLong("formula_tax_percent", Double.doubleToLongBits(13.0)));
-    }
-
-    public void setTaxPercent(double percent) {
-        prefs.edit().putLong("formula_tax_percent", Double.doubleToLongBits(Math.max(0, percent))).apply();
-    }
-
     public List<CustomFormulaRule> getCustomFormulaRules() {
-        List<CustomFormulaRule> list = new ArrayList<>();
+        List<CustomFormulaRule> list = new ArrayList<CustomFormulaRule>();
         String json = prefs.getString("custom_formula_rules", "[]");
         try {
             JSONArray arr = new JSONArray(json);
@@ -302,7 +279,6 @@ public class SettingsManager {
         }
         prefs.edit().putString("custom_formula_rules", arr.toString()).apply();
     }
-
     // --- Категории чеков ---
     public List<String> getReceiptCategories() {
         List<String> defaults = Arrays.asList(
@@ -310,9 +286,9 @@ public class SettingsManager {
         );
         String json = prefs.getString("receipt_categories_json", "");
         if (json.isEmpty()) {
-            return new ArrayList<>(defaults);
+            return new ArrayList<String>(defaults);
         }
-        List<String> list = new ArrayList<>();
+        List<String> list = new ArrayList<String>();
         try {
             JSONArray arr = new JSONArray(json);
             for (int i = 0; i < arr.length(); i++) {
@@ -321,7 +297,7 @@ public class SettingsManager {
             }
         } catch (Exception ignored) {
         }
-        if (list.isEmpty()) return new ArrayList<>(defaults);
+        if (list.isEmpty()) return new ArrayList<String>(defaults);
         return list;
     }
 
@@ -345,6 +321,7 @@ public class SettingsManager {
         list.add(clean);
         saveReceiptCategories(list);
     }
+
     public void removeReceiptCategory(String category) {
         if (category == null) return;
         List<String> list = getReceiptCategories();
@@ -358,9 +335,9 @@ public class SettingsManager {
         );
         String json = prefs.getString("operation_categories_json", "");
         if (json.isEmpty()) {
-            return new ArrayList<>(defaults);
+            return new ArrayList<String>(defaults);
         }
-        List<String> list = new ArrayList<>();
+        List<String> list = new ArrayList<String>();
         try {
             JSONArray arr = new JSONArray(json);
             for (int i = 0; i < arr.length(); i++) {
@@ -369,7 +346,7 @@ public class SettingsManager {
             }
         } catch (Exception ignored) {
         }
-        if (list.isEmpty()) return new ArrayList<>(defaults);
+        if (list.isEmpty()) return new ArrayList<String>(defaults);
         return list;
     }
 
@@ -400,7 +377,6 @@ public class SettingsManager {
         list.removeIf(c -> c.equalsIgnoreCase(category.trim()));
         saveOperationCategories(list);
     }
-
     // --- Категории выплат от бухгалтера ---
     public List<String> getPaymentCategories() {
         List<String> defaults = Arrays.asList(
@@ -408,9 +384,9 @@ public class SettingsManager {
         );
         String json = prefs.getString("payment_categories_json", "");
         if (json.isEmpty()) {
-            return new ArrayList<>(defaults);
+            return new ArrayList<String>(defaults);
         }
-        List<String> list = new ArrayList<>();
+        List<String> list = new ArrayList<String>();
         try {
             JSONArray arr = new JSONArray(json);
             for (int i = 0; i < arr.length(); i++) {
@@ -419,7 +395,7 @@ public class SettingsManager {
             }
         } catch (Exception ignored) {
         }
-        if (list.isEmpty()) return new ArrayList<>(defaults);
+        if (list.isEmpty()) return new ArrayList<String>(defaults);
         return list;
     }
 
@@ -450,10 +426,9 @@ public class SettingsManager {
         list.removeIf(c -> c.equalsIgnoreCase(category.trim()));
         savePaymentCategories(list);
     }
-
     // --- Страны и их ставки суточных ---
     public List<CountryRate> getAllCountryRates() {
-        List list = new ArrayList<>();
+        List<CountryRate> list = new ArrayList<CountryRate>();
         String json = prefs.getString("country_rates_json", "[]");
         try {
             JSONArray arr = new JSONArray(json);
@@ -469,6 +444,7 @@ public class SettingsManager {
         }
         return list;
     }
+
     public void saveAllCountryRates(List<CountryRate> rates) {
         JSONArray arr = new JSONArray();
         for (CountryRate r : rates) {
@@ -483,19 +459,7 @@ public class SettingsManager {
         }
         prefs.edit().putString("country_rates_json", arr.toString()).apply();
     }
-    public void registerCountryIfMissing(String country, String currency) {
-        if (country == null || country.trim().isEmpty()) return;
-        String cleanCountry = country.trim();
-        String cleanCurrency = (currency == null || currency.trim().isEmpty()) ? "BYN" : currency.trim().toUpperCase(Locale.US);
-        List<CountryRate> all = getAllCountryRates();
-        for (CountryRate r : all) {
-            if (r.country.equalsIgnoreCase(cleanCountry) && r.currency.equalsIgnoreCase(cleanCurrency)) {
-                return;
-            }
-        }
-        all.add(new CountryRate(cleanCountry, cleanCurrency, 0L));
-        saveAllCountryRates(all);
-    }
+
     public void setCountryDailyRate(String country, String currency, long dailyKopecks) {
         String cleanCountry = country.trim();
         String cleanCurrency = currency.trim().toUpperCase(Locale.US);
@@ -513,6 +477,7 @@ public class SettingsManager {
         }
         saveAllCountryRates(all);
     }
+
     public long getCountryDailyRate(String country, String currency) {
         if (country == null) return 0L;
         String cleanCountry = country.trim();
@@ -524,17 +489,11 @@ public class SettingsManager {
         }
         return 0L;
     }
+
     public void removeCountryRate(String country, String currency) {
         List<CountryRate> all = getAllCountryRates();
         all.removeIf(r -> r.country.equalsIgnoreCase(country) && r.currency.equalsIgnoreCase(currency));
         saveAllCountryRates(all);
-    }
-    public List getSavedCountryNames() {
-        Set names = new LinkedHashSet<>();
-        for (CountryRate r : getAllCountryRates()) {
-            names.add(r.country);
-        }
-        return new ArrayList<>(names);
     }
     // --- Курсы валют к 1 BYN (сколько BYN стоит 1 единица валюты) ---
     public double getRateToByn(String currency) {
@@ -549,18 +508,20 @@ public class SettingsManager {
                 defaultRate = 3.25;
                 break;
             case "RUB":
-                defaultRate = 0.035; // 3.50 BYN за 100 RUB
+                defaultRate = 0.035;
                 break;
             default:
                 defaultRate = 1.0;
         }
         return Double.longBitsToDouble(prefs.getLong(key, Double.doubleToLongBits(defaultRate)));
     }
+
     public void setRateToByn(String currency, double rateToByn) {
         if (currency == null || currency.equalsIgnoreCase("BYN") || rateToByn <= 0) return;
         String key = "rate_to_byn_" + currency.toUpperCase(Locale.US);
         prefs.edit().putLong(key, Double.doubleToLongBits(rateToByn)).apply();
     }
+
     public String getRatesLastUpdated() {
         return prefs.getString("rates_last_updated", "По умолчанию (не обновлялись)");
     }
@@ -580,7 +541,6 @@ public class SettingsManager {
         return prefs.getString("rates_last_updated_iso", "");
     }
 
-    // Конвертация копеек из одной валюты в другую
     public long convertKopecks(long amountKopecks, String fromCurrency, String toCurrency) {
         if (amountKopecks == 0) return 0L;
         String from = (fromCurrency == null || fromCurrency.isEmpty()) ? "BYN" : fromCurrency.toUpperCase(Locale.US);
@@ -599,7 +559,6 @@ public class SettingsManager {
     public void setAutoUpdateRatesEnabled(boolean enabled) {
         prefs.edit().putBoolean("auto_update_rates_enabled", enabled).apply();
     }
-
     // --- Экспорт/импорт настроек для JSON-бэкапа ---
     public JSONObject exportSettingsToJson() throws Exception {
         JSONObject obj = new JSONObject();

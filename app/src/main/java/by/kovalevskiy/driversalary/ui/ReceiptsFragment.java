@@ -42,8 +42,8 @@ import by.kovalevskiy.driversalary.data.db.AppDatabase;
 import by.kovalevskiy.driversalary.data.entity.Receipt;
 import by.kovalevskiy.driversalary.data.entity.Trip;
 import by.kovalevskiy.driversalary.databinding.FragmentReceiptsBinding;
+import by.kovalevskiy.driversalary.service.SalaryService;
 import by.kovalevskiy.driversalary.service.SettingsManager;
-
 public class ReceiptsFragment extends Fragment {
 
     private static final List<String> CURRENCIES = Arrays.asList("BYN", "EUR", "USD", "RUB");
@@ -55,6 +55,7 @@ public class ReceiptsFragment extends Fragment {
     private FragmentReceiptsBinding binding;
     private AppDatabase db;
     private SettingsManager settings;
+    private SalaryService salaryService;
     private List<Receipt> currentReceipts = new ArrayList<Receipt>();
     private final Map<Long, Trip> tripsCache = new HashMap<Long, Trip>();
 
@@ -68,6 +69,7 @@ public class ReceiptsFragment extends Fragment {
         binding = FragmentReceiptsBinding.inflate(inflater, container, false);
         db = AppDatabase.getInstance(requireContext());
         settings = new SettingsManager(requireContext());
+        salaryService = new SalaryService(db.appDao(), settings);
 
         if (savedInstanceState != null) {
             filterMode = savedInstanceState.getInt("filter_mode", FILTER_ALL);
@@ -83,7 +85,6 @@ public class ReceiptsFragment extends Fragment {
 
         binding.btnFilterReceipts.setOnClickListener(v -> showFilterModeDialog());
         loadReceipts();
-
         binding.btnAddReceipt.setOnClickListener(v -> {
             if (db.appDao().getAllTrips().isEmpty()) {
                 new AlertDialog.Builder(requireContext())
@@ -119,7 +120,6 @@ public class ReceiptsFragment extends Fragment {
             loadReceipts();
         }
     }
-
     private void showFilterModeDialog() {
         String[] options = {"Все записи", "По году и месяцу...", "По конкретному рейсу..."};
         new AlertDialog.Builder(requireContext())
@@ -156,7 +156,6 @@ public class ReceiptsFragment extends Fragment {
                 .setNegativeButton("Назад", (d, w) -> showFilterModeDialog())
                 .show();
     }
-
     private void showMonthPickerDialog(int pickedYear) {
         String[] monthNames = {
                 "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
@@ -334,6 +333,7 @@ public class ReceiptsFragment extends Fragment {
         }
         etComment.setText(parsedComment);
 
+
         final String initialCategory = parsedCategory;
         final int[] selectedEntryType = {existingReceipt != null ? existingReceipt.entryType : Receipt.TYPE_RECEIPT};
 
@@ -366,6 +366,7 @@ public class ReceiptsFragment extends Fragment {
 
         List<Trip> allTrips = db.appDao().getAllTrips();
         final boolean isEdit = (existingReceipt != null);
+        final long originalTripId = existingReceipt != null ? existingReceipt.tripId : 0L;
         final long[] targetTripIdHolder = {0L};
         final boolean[] isAutoLinkedHolder = {false};
         final String[] switchedFromTripNumberHolder = {null};
@@ -376,6 +377,7 @@ public class ReceiptsFragment extends Fragment {
             targetTripIdHolder[0] = existingReceipt.tripId;
         }
         updateTripSelectorLabel(tvTripInfo, targetTripIdHolder[0], allTrips, etDate.getText().toString().trim(), isAutoLinkedHolder[0], isEdit, switchedFromTripNumberHolder[0]);
+
 
         Runnable openTripPicker = () -> {
             if (allTrips.isEmpty()) {
@@ -431,6 +433,7 @@ public class ReceiptsFragment extends Fragment {
             final long finalAfterId = nearestAfterId;
             final long finalAfterDays = nearestAfterDays;
             final boolean finalHasMatch = hasAnyExactMatch;
+
 
             BaseAdapter pickerAdapter = new BaseAdapter() {
                 @Override
@@ -554,6 +557,7 @@ public class ReceiptsFragment extends Fragment {
             }
         };
 
+
         tvTripInfo.setOnClickListener(v -> openTripPicker.run());
 
         etDate.setOnClickListener(v -> {
@@ -635,7 +639,9 @@ public class ReceiptsFragment extends Fragment {
                 .setNegativeButton("Отмена", null);
         if (isEdit) {
             builder.setNeutralButton("Удалить", (dialog, which) -> {
+                long deletedTripId = existingReceipt.tripId;
                 db.appDao().deleteReceipt(existingReceipt);
+                salaryService.syncSalaryForTripId(deletedTripId);
                 loadReceipts();
                 Toast.makeText(requireContext(), "Запись удалена", Toast.LENGTH_SHORT).show();
             });
@@ -693,9 +699,11 @@ public class ReceiptsFragment extends Fragment {
                 receipt.entryType = selectedEntryType[0];
                 if (isEdit) {
                     db.appDao().updateReceipt(receipt);
+                    salaryService.syncSalaryForTripChange(originalTripId, linkedTripId);
                     Toast.makeText(requireContext(), "Запись обновлена!", Toast.LENGTH_SHORT).show();
                 } else {
                     db.appDao().insertReceipt(receipt);
+                    salaryService.syncSalaryForTripId(linkedTripId);
                     Toast.makeText(requireContext(), "Запись добавлена!", Toast.LENGTH_SHORT).show();
                 }
                 loadReceipts();
@@ -748,7 +756,6 @@ public class ReceiptsFragment extends Fragment {
         }
         return matches;
     }
-
     private void setupEntryCategorySpinner(Spinner spinner, Button btnAdd, Button btnRemove, String initialCategory, boolean isOperation) {
         List<String> items = new ArrayList<String>(isOperation ? settings.getOperationCategories() : settings.getReceiptCategories());
         if (initialCategory != null && !initialCategory.isEmpty()) {
@@ -952,6 +959,7 @@ public class ReceiptsFragment extends Fragment {
             }
         }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show();
     }
+
     @Override
     public void onDestroyView() {
         super.onDestroyView();

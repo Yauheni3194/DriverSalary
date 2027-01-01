@@ -117,6 +117,17 @@ public class MainActivity extends AppCompatActivity {
             }
             return false;
         });
+
+        getSupportFragmentManager().setFragmentResultListener(
+                "switch_tab_to_trips",
+                this,
+                (requestKey, result) -> {
+                    if (binding != null) {
+                        binding.viewPager.setCurrentItem(0, true);
+                    }
+                }
+        );
+
         autoUpdateNbrbRatesIfNeeded();
     }
 

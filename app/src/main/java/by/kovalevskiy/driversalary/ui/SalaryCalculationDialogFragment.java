@@ -46,7 +46,6 @@ import by.kovalevskiy.driversalary.databinding.FragmentSalaryCalculationBinding;
 import by.kovalevskiy.driversalary.service.CurrencyService;
 import by.kovalevskiy.driversalary.service.SalaryService;
 import by.kovalevskiy.driversalary.service.SettingsManager;
-
 public class SalaryCalculationDialogFragment extends DialogFragment {
 
     private static final String ARG_YEAR_MONTH = "arg_year_month";
@@ -58,7 +57,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
 
     private YearMonth selectedMonth = YearMonth.now();
     private String selectedCurrency = "BYN";
-    private boolean ignoreActiveTripForCurrentMonth = false;
     private SalaryService.SalaryBreakdown lastBreakdown;
     private List<SalaryFragment.PaymentRecord> currentMonthPayments = new ArrayList<SalaryFragment.PaymentRecord>();
     private boolean currentMonthClosed = false;
@@ -86,7 +84,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
         binding = FragmentSalaryCalculationBinding.inflate(inflater, container, false);
         return binding.getRoot();
     }
-
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
@@ -117,25 +114,17 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
 
         binding.btnPrevSalaryMonth.setOnClickListener(v -> {
             selectedMonth = selectedMonth.minusMonths(1);
-            ignoreActiveTripForCurrentMonth = false;
             updateMonthLabel();
             runCalculation();
         });
 
         binding.btnNextSalaryMonth.setOnClickListener(v -> {
             selectedMonth = selectedMonth.plusMonths(1);
-            ignoreActiveTripForCurrentMonth = false;
             updateMonthLabel();
             runCalculation();
         });
-
         binding.btnPickSalaryMonth.setOnClickListener(v -> showYearMonthDialog());
         binding.btnPickSalaryCurrency.setOnClickListener(v -> showCurrencyPickerDialog());
-
-        binding.btnCalcWithoutActiveTrip.setOnClickListener(v -> {
-            ignoreActiveTripForCurrentMonth = true;
-            runCalculation();
-        });
 
         binding.btnRecalculateNewRules.setOnClickListener(v -> confirmRecalculateWithNewRules());
 
@@ -162,7 +151,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
             binding.btnPickSalaryCurrency.setText("Валюта ведомости: " + selectedCurrency + " ▼");
         }
     }
-
     private void showCurrencyPickerDialog() {
         final String[] currencies = {"BYN", "EUR", "USD", "RUB"};
         int checkedIdx = 0;
@@ -300,7 +288,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
                             .setTitle("Выберите месяц (" + year + ")")
                             .setItems(months, (d2, monthIdx) -> {
                                 selectedMonth = YearMonth.of(year, monthIdx + 1);
-                                ignoreActiveTripForCurrentMonth = false;
                                 updateMonthLabel();
                                 runCalculation();
                             })
@@ -364,7 +351,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
         } else {
             binding.tvPreliminaryCalcBanner.setVisibility(View.GONE);
         }
-        binding.tvPreliminaryCalcBanner.setOnClickListener(null);
 
         currentMonthPayments = SalaryFragment.parsePayments(saved.paymentsJson);
         currentMonthClosed = saved.isClosed;
@@ -433,7 +419,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = marginB;
             cell.setLayoutParams(lp);
-
             LinearLayout leftCol = new LinearLayout(requireContext());
             leftCol.setOrientation(LinearLayout.VERTICAL);
             leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -465,7 +450,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
             container.addView(cell);
         }
     }
-
     private void showAddMonthPaymentDialog() {
         if (lastBreakdown == null) return;
 
@@ -521,7 +505,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
         row.addView(etAmount);
         row.addView(spCurrency);
         layout.addView(row);
-
         EditText etDate = new EditText(requireContext());
         etDate.setHint("Дата платежа");
         etDate.setText(LocalDate.now().toString());
@@ -566,7 +549,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
                 .setNegativeButton("Отмена", null)
                 .show();
     }
-
     private void setupPaymentCategorySpinner(Spinner spinner, Button btnAdd, Button btnRemove) {
         List<String> items = new ArrayList<String>(settingsManager.getPaymentCategories());
         if (items.isEmpty()) {
@@ -625,7 +607,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
                     .show();
         });
     }
-
     private void renderMonthPaymentsAndTotals() {
         if (lastBreakdown == null) return;
 
@@ -705,7 +686,6 @@ public class SalaryCalculationDialogFragment extends DialogFragment {
             binding.btnToggleCloseMonth.setStrokeColor(android.content.res.ColorStateList.valueOf(Color.parseColor("#2E7D32")));
         }
     }
-
     private void saveCurrentBreakdownAndPayments() {
         if (lastBreakdown == null) return;
         salaryService.saveBreakdownToHistory(lastBreakdown);

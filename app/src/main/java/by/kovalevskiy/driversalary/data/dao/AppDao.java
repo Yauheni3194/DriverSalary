@@ -80,9 +80,6 @@ public interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void saveSalary(Salary salary);
 
-    @Update
-    void updateSalary(Salary salary);
-
     @Delete
     void deleteSalary(Salary salary);
 

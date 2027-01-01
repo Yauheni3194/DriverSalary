@@ -666,6 +666,42 @@ public class SalaryService {
     }
 
     /**
+     * Синхронизирует ведомость(и) при добавлении, изменении или удалении чека/операции.
+     * Если при редактировании чека изменился привязанный рейс, обновляет оба затронутых месяца.
+     */
+    public void syncSalaryForTripChange(long previousTripId, long currentTripId) {
+        String prevMonth = resolveSalaryMonthForTripId(previousTripId);
+        String currMonth = resolveSalaryMonthForTripId(currentTripId);
+
+        if (prevMonth != null && !prevMonth.equals(currMonth)) {
+            syncSalaryForMonthDataChange(prevMonth);
+        }
+        if (currMonth != null) {
+            syncSalaryForMonthDataChange(currMonth);
+        }
+    }
+
+    public void syncSalaryForTripId(long tripId) {
+        String ym = resolveSalaryMonthForTripId(tripId);
+        if (ym != null) {
+            syncSalaryForMonthDataChange(ym);
+        }
+    }
+
+    private String resolveSalaryMonthForTripId(long tripId) {
+        if (tripId <= 0) return null;
+        Trip t = dao.getTripById(tripId);
+        if (t == null) return null;
+        if (t.isCompleted && t.endDate != null && t.endDate.length() >= 7) {
+            return t.endDate.substring(0, 7);
+        }
+        if (!t.isCompleted && t.startDate != null && t.startDate.length() >= 7) {
+            return t.startDate.substring(0, 7);
+        }
+        return null;
+    }
+
+    /**
      * Вызывается при изменении ставок, правил или курсов в Настройках:
      * обновляет правила и пересчитывает только открытые текущий и будущие месяцы, не трогая прошлые.
      */
